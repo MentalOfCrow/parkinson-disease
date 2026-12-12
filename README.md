@@ -8,6 +8,7 @@ app_port: 8000
 pinned: true
 license: mit
 tags:
+  - agent-environment
   - openenv
   - rlvr
   - rlve
