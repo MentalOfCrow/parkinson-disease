@@ -173,3 +173,48 @@ def test_version_is_the_same_for_the_module_invocation():
     )
     assert done.returncode == 0
     assert done.stdout.split()[-1] == parkinsons_Motor.__version__
+
+
+class _EvaluationStarted(Exception):
+    pass
+
+
+@pytest.fixture
+def no_evaluation(monkeypatch):
+    from parkinsons_Motor.evaluation import evaluate as evaluate_module
+
+    def start(*args, **kwargs):
+        raise _EvaluationStarted
+
+    monkeypatch.setattr(evaluate_module, "evaluate", start)
+
+
+@pytest.mark.parametrize("suffix", [".json", ".csv"])
+def test_cli_rejects_trajectories_that_collide_with_a_report_path(
+    tmp_path, monkeypatch, capsys, no_evaluation, suffix
+):
+    # The report would overwrite the trajectories written before it.
+    monkeypatch.chdir(tmp_path)
+    sentinel = tmp_path / f"run{suffix}"
+    sentinel.write_text("keep me\n")
+    with pytest.raises(SystemExit) as exc:
+        main(["--out", "run", "--trajectories", str(sentinel)])
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "--trajectories" in err and f"run{suffix}" in err
+    assert sentinel.read_text() == "keep me\n"
+
+
+def test_cli_compares_normalized_output_paths(tmp_path, monkeypatch, capsys, no_evaluation):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "sub").mkdir()
+    with pytest.raises(SystemExit) as exc:
+        main(["--out", str(tmp_path / "run.json"), "--trajectories", "sub/../run.csv"])
+    assert exc.value.code == 2
+    assert "run.csv" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == [tmp_path / "sub"]
+
+
+def test_cli_starts_the_evaluation_when_output_paths_differ(tmp_path, no_evaluation):
+    with pytest.raises(_EvaluationStarted):
+        main(["--out", str(tmp_path / "run"), "--trajectories", str(tmp_path / "run.jsonl")])

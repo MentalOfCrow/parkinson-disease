@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
@@ -146,9 +147,14 @@ def to_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def report_paths(out: Path) -> tuple[Path, Path]:
+    """The JSON and CSV files that ``write_report`` writes for ``out``."""
+    return out.with_suffix(".json"), out.with_suffix(".csv")
+
+
 def write_report(report: dict[str, Any], out: Path) -> tuple[Path, Path]:
     out.parent.mkdir(parents=True, exist_ok=True)
-    json_path, csv_path = out.with_suffix(".json"), out.with_suffix(".csv")
+    json_path, csv_path = report_paths(out)
     json_path.write_text(json.dumps(report, indent=2) + "\n")
     with csv_path.open("w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=CSV_FIELDS, extrasaction="ignore")
@@ -182,6 +188,16 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--trajectories", type=Path, default=None, help="write every episode's steps as JSONL"
     )
     args = ap.parse_args(argv)
+    # The trajectories are written first, so a report on the same file would replace them.
+    # Checked before any episode runs or any file is touched.
+    if args.out and args.trajectories:
+        trajectories = os.path.normcase(args.trajectories.resolve())
+        for path in report_paths(args.out):
+            if os.path.normcase(path.resolve()) == trajectories:
+                ap.error(
+                    f"--trajectories {args.trajectories} is the report file {path} that "
+                    f"--out {args.out} writes; choose another --trajectories path or --out name"
+                )
 
     report = evaluate(
         args.policies,
