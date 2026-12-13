@@ -155,7 +155,7 @@ Seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. Mean score [95% CI], success rate.
 
 This takes about 20 seconds. Each cell is the mean grader score over the 10 seeds, its 95%
 confidence interval, and the share of seeds that passed the task's success threshold
-(easy 0.55, medium 0.52, hard 0.42).
+(easy 0.55, medium 0.52, hard 0.42). If you pass `--out outputs/eval/baselines` to save per-episode rows to CSV, see [EVALUATOR_CSV_RECIPE.md](./EVALUATOR_CSV_RECIPE.md) for a standard-library script to summarize results by `(policy, task_id)`.
 
 ## 5. Compare with the leaderboard
 
