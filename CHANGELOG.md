@@ -17,6 +17,11 @@ graders or reported results is called out explicitly.
   reports (#390).
 
 ### Fixed
+- `DBSTrajectoryDataset.save_dir()` refuses an episode ID that a file system would read as a
+  path (empty, containing `/` or `\`, or absolute or drive-qualified such as `C:\x`) with a
+  `ValueError` naming the ID, before it creates the directory or writes any file. Before, an ID
+  such as `../outside` wrote `outside.json` above the export directory. Ordinary IDs such as
+  `easy-0-heuristic` are written as before (#461).
 - The Markdown link test decodes percent-encoded local links, so a link to
   `first%20guide.md` finds `first guide.md` instead of being reported missing. The fragment is cut off before
   decoding, so `%23` in a filename is not read as an anchor (#468).

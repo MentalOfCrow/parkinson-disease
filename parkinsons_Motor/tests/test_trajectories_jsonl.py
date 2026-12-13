@@ -109,3 +109,80 @@ def test_evaluator_writes_one_line_per_episode(tmp_path):
     scores = {(t.policy, t.seed): t.grader_score for t in loaded}
     for e in report["episodes"]:
         assert scores[(e["policy"], e["seed"])] == pytest.approx(e["score"])
+
+
+def test_save_dir_writes_ordinary_ids_as_file_names(tmp_path):
+    out = tmp_path / "export"
+    DBSTrajectoryDataset(
+        [
+            DBSTrajectory(episode_id="easy-0-heuristic", task_id="easy"),
+            DBSTrajectory(episode_id="hard.4.llm", task_id="hard"),
+        ]
+    ).save_dir(out)
+
+    assert sorted(p.name for p in out.iterdir()) == ["easy-0-heuristic.json", "hard.4.llm.json"]
+    assert [t.episode_id for t in DBSTrajectoryDataset.load_dir(out)] == [
+        "easy-0-heuristic",
+        "hard.4.llm",
+    ]
+
+
+@pytest.mark.parametrize(
+    "episode_id",
+    [
+        "../outside",
+        "..\\outside",
+        "nested/episode",
+        "nested\\episode",
+        "/tmp/outside",
+        "\\outside",
+        "C:\\outside",
+        "C:/outside",
+        "C:outside",
+        "\\\\server\\share\\outside",
+        "",
+    ],
+)
+def test_save_dir_refuses_an_id_that_reads_as_a_path(tmp_path, episode_id):
+    # A valid episode first: the bad one must stop the export before anything is written.
+    out = tmp_path / "export"
+    sentinel = tmp_path / "outside.json"
+    sentinel.write_text("sentinel", encoding="utf-8")
+    dataset = DBSTrajectoryDataset(
+        [
+            DBSTrajectory(episode_id="easy-0-heuristic", task_id="easy"),
+            DBSTrajectory(episode_id=episode_id, task_id="easy"),
+        ]
+    )
+
+    with pytest.raises(ValueError, match="episode_id"):
+        dataset.save_dir(out)
+
+    assert not out.exists(), "no partial export"
+    assert sentinel.read_text(encoding="utf-8") == "sentinel"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["outside.json"]
+
+
+def test_save_dir_names_the_invalid_id(tmp_path):
+    dataset = DBSTrajectoryDataset([DBSTrajectory(episode_id="../outside", task_id="easy")])
+
+    with pytest.raises(ValueError, match=r"'\.\./outside' contains a path separator"):
+        dataset.save_dir(tmp_path / "export")
+
+
+def test_save_dir_into_an_existing_directory_leaves_it_untouched_on_a_bad_id(tmp_path):
+    out = tmp_path / "export"
+    out.mkdir()
+    (out / "keep.json").write_text("existing", encoding="utf-8")
+    dataset = DBSTrajectoryDataset(
+        [
+            DBSTrajectory(episode_id="easy-0-heuristic", task_id="easy"),
+            DBSTrajectory(episode_id="sub/dir", task_id="easy"),
+        ]
+    )
+
+    with pytest.raises(ValueError):
+        dataset.save_dir(out)
+
+    assert sorted(p.name for p in out.iterdir()) == ["keep.json"]
+    assert (out / "keep.json").read_text(encoding="utf-8") == "existing"

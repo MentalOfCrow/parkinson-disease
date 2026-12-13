@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 
@@ -195,6 +195,32 @@ class DBSTrajectory:
         return [float(s.observation.get("side_effect_load", 0.0)) for s in self.steps]
 
 
+def export_filename(episode_id: str) -> str:
+    """The file name :meth:`DBSTrajectoryDataset.save_dir` writes an episode to.
+
+    Episode IDs are record names, not paths, so one is used as a file name only
+    as it stands: ``<episode_id>.json``, never rewritten. An ID that a file
+    system would read as a path is refused with a :class:`ValueError`: an
+    empty ID, one containing ``/`` or ``\\``, and an absolute or
+    drive-qualified spelling on POSIX or Windows (``/tmp/x``, ``C:\\x``,
+    ``C:x``, ``\\\\server\\share``).
+    """
+    if not isinstance(episode_id, str) or not episode_id:
+        raise ValueError(
+            f"episode_id {episode_id!r} can't be a file name: it must be a non-empty string"
+        )
+    if "/" in episode_id or "\\" in episode_id:
+        raise ValueError(
+            f"episode_id {episode_id!r} contains a path separator ('/' or '\\'), "
+            "so it would be written outside the export directory or into a subdirectory"
+        )
+    if PurePosixPath(episode_id).is_absolute() or PureWindowsPath(episode_id).drive:
+        raise ValueError(
+            f"episode_id {episode_id!r} is an absolute or drive-qualified path, not a file name"
+        )
+    return f"{episode_id}.json"
+
+
 class DBSTrajectoryDataset:
     """In-memory collection of trajectories with convenience accessors.
 
@@ -227,10 +253,17 @@ class DBSTrajectoryDataset:
         return DBSTrajectoryDataset([t for t in self.trajectories if t.policy == policy])
 
     def save_dir(self, directory: str | Path) -> None:
+        """Write each trajectory to ``<directory>/<episode_id>.json``.
+
+        Every episode ID is checked with :func:`export_filename` before the
+        directory is created or any file is written, so an ID that reads as a
+        path raises :class:`ValueError` and leaves no partial export.
+        """
+        names = [export_filename(t.episode_id) for t in self.trajectories]
         d = Path(directory)
         d.mkdir(parents=True, exist_ok=True)
-        for t in self.trajectories:
-            t.save(d / f"{t.episode_id}.json")
+        for t, name in zip(self.trajectories, names, strict=True):
+            t.save(d / name)
 
     @classmethod
     def load_dir(cls, directory: str | Path) -> DBSTrajectoryDataset:
