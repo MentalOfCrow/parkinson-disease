@@ -20,11 +20,36 @@ discrete experiment-action enum the bio-env used.
 
 from __future__ import annotations
 
+import copy
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
+
+
+def _snapshot(value: Any) -> Any:
+    """Copy of a JSON-compatible value that shares no mutable container with ``value``.
+
+    Dictionaries, lists and tuples are rebuilt at every level; strings, numbers,
+    booleans and ``None`` are immutable and kept as they are. Anything else (an
+    array, say) is deep-copied, so a recorded step never changes when the caller
+    later mutates or reuses what it passed in.
+    """
+    if value is None or isinstance(value, str | int | float | bool):
+        return value
+    if isinstance(value, dict):
+        return {key: _snapshot(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_snapshot(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_snapshot(item) for item in value)
+    return copy.deepcopy(value)
+
+
+def _snapshot_mapping(mapping: Mapping[str, Any]) -> dict[str, Any]:
+    """A plain ``dict`` snapshot of a step's action or observation mapping."""
+    return {key: _snapshot(item) for key, item in mapping.items()}
 
 
 @dataclass
@@ -76,12 +101,17 @@ class DBSTrajectory:
         parsed: bool = True,
         completion_text: str | None = None,
     ) -> None:
-        """Append one step. Updates ``total_reward`` and finalises grader state on done."""
+        """Append one step. Updates ``total_reward`` and finalises grader state on done.
+
+        The step stores snapshots of ``action`` and ``observation``, nested
+        dictionaries and lists included: changing or reusing them after this
+        call does not change the recorded step.
+        """
         self.steps.append(
             DBSTrajectoryStep(
                 step_index=len(self.steps),
-                action=dict(action),
-                observation=dict(observation),
+                action=_snapshot_mapping(action),
+                observation=_snapshot_mapping(observation),
                 reward=float(reward),
                 done=bool(done),
                 parsed=bool(parsed),

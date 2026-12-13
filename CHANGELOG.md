@@ -17,6 +17,10 @@ graders or reported results is called out explicitly.
   reports (#390).
 
 ### Fixed
+- `DBSTrajectory.add_step()` stores snapshots of the action and observation, nested
+  dictionaries and lists included. Before, it copied only the outer dictionaries, so changing a
+  caller's nested list after recording, or reusing the same containers for the next step,
+  rewrote an earlier step before it was saved. The file schema is unchanged (#460).
 - `DBSTrajectoryDataset.save_dir()` refuses an episode ID that a file system would read as a
   path (empty, containing `/` or `\`, or absolute or drive-qualified such as `C:\x`) with a
   `ValueError` naming the ID, before it creates the directory or writes any file. Before, an ID
