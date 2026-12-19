@@ -137,6 +137,9 @@ leaderboard's seeds 0-9 for easy, medium and hard:
 motorassist-eval --policies const_mid heuristic --tasks easy medium hard --seeds 0-9
 ```
 
+Run `motorassist-eval --list-profiles` to see the IDs accepted by `--patient-profile`
+without running an evaluation.
+
 After registering `beta_proportional` in a source checkout, run it next to the `heuristic`
 baseline with the same command through the project environment:
 

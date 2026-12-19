@@ -45,17 +45,66 @@ def _http_json(
     req = urllib.request.Request(url, headers=req_headers, method="GET")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.status, json.loads(resp.read().decode("utf-8"))
+            status, body = resp.status, resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, None
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+    except (urllib.error.URLError, TimeoutError):
         return 0, None
+    # A 200 whose body is not UTF-8 JSON keeps its status, so the report can say
+    # "malformed response" instead of "HTTP 0".
+    try:
+        return status, json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return status, None
+
+
+def _count(value: Any) -> int | None:
+    """A download, like or star count: a non-negative int, where 0 is a real value."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
+def _label(value: Any) -> str | None:
+    """A non-empty string, such as a version or a runtime stage."""
+    return value if isinstance(value, str) and value else None
+
+
+def _malformed_status(problems: list[str], fields: list[Any]) -> str:
+    """The status of a provider that answered 200, given the fields that did not parse.
+
+    Usable fields keep their values, so one bad field makes the section "partial"
+    rather than dropping it. Only a section with nothing usable is "unavailable".
+    """
+    if not problems:
+        return "ok"
+    if all(value is None for value in fields):
+        return "unavailable (malformed response)"
+    return f"partial (malformed: {', '.join(problems)})"
+
+
+def _without_mirrors_total(overall: Any) -> int | None:
+    """Sum of the "without_mirrors" rows of the pypistats overall endpoint.
+
+    A matching row with a missing or non-integer count makes the total unknown,
+    because skipping it would print a sum that is too low.
+    """
+    rows = overall.get("data") if isinstance(overall, dict) else None
+    if not isinstance(rows, list):
+        return None
+    total = 0
+    for row in rows:
+        if not isinstance(row, dict) or row.get("category") != "without_mirrors":
+            continue
+        downloads = _count(row.get("downloads"))
+        if downloads is None:
+            return None
+        total += downloads
+    return total
 
 
 def fetch_pypi() -> dict[str, Any]:
     meta_status, meta = _http_json(f"https://pypi.org/pypi/{PYPI_PKG}/json")
-    version = meta["info"]["version"] if meta_status == 200 and isinstance(meta, dict) else None
-
     recent_status, recent = _http_json(f"https://pypistats.org/api/packages/{PYPI_PKG}/recent")
     overall_status, overall = _http_json(
         f"https://pypistats.org/api/packages/{PYPI_PKG}/overall?mirrors=false"
@@ -63,29 +112,43 @@ def fetch_pypi() -> dict[str, Any]:
 
     out: dict[str, Any] = {
         "package": PYPI_PKG,
-        "version": version,
+        "version": None,
         "last_day": None,
         "last_week": None,
         "last_month": None,
         "total_no_mirrors": None,
         "status": "ok",
     }
-    if recent_status == 200 and isinstance(recent, dict) and "data" in recent:
-        data = recent["data"]
-        out["last_day"] = data.get("last_day")
-        out["last_week"] = data.get("last_week")
-        out["last_month"] = data.get("last_month")
+    problems: list[str] = []
+
+    if meta_status == 200:
+        info = meta.get("info") if isinstance(meta, dict) else None
+        out["version"] = _label(info.get("version") if isinstance(info, dict) else None)
+        if out["version"] is None:
+            problems.append("version")
+
+    if recent_status == 200:
+        data = recent.get("data") if isinstance(recent, dict) else None
+        for key in ("last_day", "last_week", "last_month"):
+            out[key] = _count(data.get(key)) if isinstance(data, dict) else None
+            if out[key] is None:
+                problems.append(key)
     elif recent_status == 404:
         out["status"] = "indexing (updates ~24h after first publish)"
     else:
         out["status"] = f"unavailable (HTTP {recent_status})"
 
-    if overall_status == 200 and isinstance(overall, dict) and "data" in overall:
-        out["total_no_mirrors"] = sum(
-            int(row.get("downloads", 0))
-            for row in overall["data"]
-            if row.get("category") == "without_mirrors"
-        )
+    if overall_status == 200:
+        out["total_no_mirrors"] = _without_mirrors_total(overall)
+        if out["total_no_mirrors"] is None:
+            problems.append("total_no_mirrors")
+
+    if out["status"] == "ok":
+        measurements = [
+            out[key]
+            for key in ("version", "last_day", "last_week", "last_month", "total_no_mirrors")
+        ]
+        out["status"] = _malformed_status(problems, measurements)
     return out
 
 
@@ -95,13 +158,15 @@ def fetch_hf_space() -> dict[str, Any]:
         "id": HF_SPACE,
         "likes": None,
         "stage": None,
-        "status": "ok" if status == 200 else f"unavailable (HTTP {status})",
+        "status": f"unavailable (HTTP {status})",
     }
-    if status == 200 and isinstance(data, dict):
-        out["likes"] = data.get("likes")
-        runtime = data.get("runtime")
-        if isinstance(runtime, dict):
-            out["stage"] = runtime.get("stage")
+    if status == 200:
+        source = data if isinstance(data, dict) else {}
+        runtime = source.get("runtime")
+        out["likes"] = _count(source.get("likes"))
+        out["stage"] = _label(runtime.get("stage") if isinstance(runtime, dict) else None)
+        problems = [key for key in ("likes", "stage") if out[key] is None]
+        out["status"] = _malformed_status(problems, [out["likes"], out["stage"]])
     return out
 
 
@@ -111,11 +176,14 @@ def fetch_hf_model() -> dict[str, Any]:
         "id": HF_MODEL,
         "downloads": None,
         "likes": None,
-        "status": "ok" if status == 200 else f"unavailable (HTTP {status})",
+        "status": f"unavailable (HTTP {status})",
     }
-    if status == 200 and isinstance(data, dict):
-        out["downloads"] = data.get("downloads")
-        out["likes"] = data.get("likes")
+    if status == 200:
+        source = data if isinstance(data, dict) else {}
+        out["downloads"] = _count(source.get("downloads"))
+        out["likes"] = _count(source.get("likes"))
+        problems = [key for key in ("downloads", "likes") if out[key] is None]
+        out["status"] = _malformed_status(problems, [out["downloads"], out["likes"]])
     return out
 
 
@@ -135,12 +203,17 @@ def fetch_github() -> dict[str, Any]:
         "unique_visitors_14d": None,
         "clones_14d": None,
         "unique_cloners_14d": None,
-        "status": "ok" if status == 200 else f"unavailable (HTTP {status})",
+        "status": f"unavailable (HTTP {status})",
     }
-    if status == 200 and isinstance(data, dict):
-        out["stars"] = data.get("stargazers_count")
-        out["forks"] = data.get("forks_count")
-        out["open_issues"] = data.get("open_issues_count")
+    if status == 200:
+        source = data if isinstance(data, dict) else {}
+        out["stars"] = _count(source.get("stargazers_count"))
+        out["forks"] = _count(source.get("forks_count"))
+        out["open_issues"] = _count(source.get("open_issues_count"))
+        problems = [key for key in ("stars", "forks", "open_issues") if out[key] is None]
+        out["status"] = _malformed_status(
+            problems, [out["stars"], out["forks"], out["open_issues"]]
+        )
 
     if shutil.which("gh"):
         for endpoint, count_key, uniq_key in (
@@ -152,18 +225,23 @@ def fetch_github() -> dict[str, Any]:
                     ["gh", "api", f"repos/{GH_REPO}/{endpoint}"],
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
                     check=False,
                     timeout=12.0,
                 )
-            except (subprocess.TimeoutExpired, OSError):
+            except (subprocess.TimeoutExpired, OSError, UnicodeDecodeError):
                 continue
-            if proc.returncode == 0:
-                try:
-                    t = json.loads(proc.stdout)
-                    out[count_key] = t.get("count")
-                    out[uniq_key] = t.get("uniques")
-                except json.JSONDecodeError:
-                    pass
+            if proc.returncode != 0:
+                continue
+            try:
+                traffic = json.loads(proc.stdout)
+            except json.JSONDecodeError:
+                continue
+            # Traffic is optional, like a timed-out lookup: a field that doesn't parse
+            # is left unavailable without changing the repository status.
+            if isinstance(traffic, dict):
+                out[count_key] = _count(traffic.get("count"))
+                out[uniq_key] = _count(traffic.get("uniques"))
     return out
 
 

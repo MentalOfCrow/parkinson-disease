@@ -28,7 +28,8 @@ from __future__ import annotations
 
 import logging
 import statistics
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from typing import Any
 
 logger = logging.getLogger("parkinsons_Motor.training.llm_eval")
@@ -63,7 +64,7 @@ def _warm_up_generation(
     on its very first step (which can add 8-15 s and cause WebSocket timeouts).
     """
     try:
-        import torch
+        import torch  # pyright: ignore[reportMissingImports]
     except ImportError:  # pragma: no cover
         return
     try:
@@ -103,7 +104,9 @@ def eval_with_adapter_disabled(
     fresh ``FastLanguageModel.from_pretrained`` before LoRA is attached),
     this falls back to a plain evaluate so the function is always safe to call.
     """
-    disable_ctx = getattr(model, "disable_adapter", None)
+    disable_ctx: Callable[[], AbstractContextManager[Any]] | None = getattr(
+        model, "disable_adapter", None
+    )
     if callable(disable_ctx):
         with disable_ctx():
             return evaluate_model_suite(model, tokenizer, env_url, tasks, seeds, **kwargs)

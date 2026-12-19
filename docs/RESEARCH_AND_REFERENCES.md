@@ -9,17 +9,17 @@ Everything MotorAssistEnv is built on: the biophysical models we calibrated agai
 | [Fleming et al. 2023 - Motor Network Model](https://github.com/John-E-Fleming/Parkinsons_Motor_Network_Model) | **Primary calibration source.** Force, tremor, sEMG, beta, and stimulation relationships in MotorAssistEnv trace back to this work. The 12×15 DBS entrainment surface the agent navigates was published in the companion paper. |
 | [Fleming et al. 2020 - Cortical–BG Model](https://github.com/John-E-Fleming/Parkinsons_Cortical_Basal_Ganglia_Network_Model) | Establishes the closed-loop DBS modeling lineage. Motivates beta-band suppression as the primary control target. |
 | [cviaai/RL-DBS](https://github.com/cviaai/RL-DBS) | Closest prior art for RL-based DBS control. Grounds the framing that RL-for-DBS is a legitimate research direction, not a speculative one. |
-| [MyoHub/myosuite_demo](https://github.com/MyoHub/myosuite_demo) + [MuJoCo-WASM](https://github.com/stillonearth/MuJoCo-WASM) | The 3D visualisation layer. When someone visits `/viewer`, they see a real arm model jitter with tremor and stabilise as the agent applies DBS - the demo is bundled directly into the repo and driven live by `tremor_arv` from the OpenEnv backend. |
+| [MyoHub/myosuite_demo](https://github.com/MyoHub/myosuite_demo) + [MuJoCo-WASM](https://github.com/stillonearth/MuJoCo-WASM) | The simulated 3D musculoskeletal visualisation layer. When someone visits `/viewer`, they see a real arm model jitter with tremor and stabilise as the agent applies DBS - the demo is bundled directly into the repo and driven live by `tremor_arv` from the OpenEnv backend. |
 | [DeepMind - Specification gaming](https://deepmind.google/blog/specification-gaming-the-flip-side-of-ai-ingenuity/) | Single biggest influence on the reward-hacking audit and the 15-attack adversarial table in `REWARD_DESIGN.md`. |
 | [meta-pytorch/OpenEnv](https://github.com/meta-pytorch/OpenEnv) | The environment interface. Everything in this repo is built around its `reset` / `step` contract. |
 
 ## 2. Where each source grounds the codebase
 
 **Biophysical calibration** (`core/calibration.py`, `fleming-model-based-brain/`)
-The Fleming 2023 model provides the 100-step physiological anchor (t = 10.02–12.00 s), normalisation bounds, and the 12×15 DBS entrainment surface. The 2020 model establishes why beta-band suppression is the right primary target.
+The Fleming 2023 model provides the physiological reference used for calibration, including the selected 100-step interval (t = 10.02–12.00 s), normalisation bounds, and the 12×15 DBS entrainment surface. The 2020 model establishes why beta-band suppression is the right primary target.
 
 **3D viewer** (`static/myosuite_demo/`, `server/app.py`)
-The MyoSuite demo is a WebAssembly-based 3D musculoskeletal arm that runs in the browser with no plugins. We ship it directly inside the repo, mount it at `GET /viewer`, and connect it live to the OpenEnv backend - so every tick, `tremor_arv` from the running environment gets translated into proportional arm jitter. When the agent applies good DBS and tremor drops, the arm visibly steadies. It is a direct window into what the numbers mean for a real patient.
+The MyoSuite demo is a WebAssembly-based 3D musculoskeletal arm that runs in the browser with no plugins. We ship it directly inside the repo, mount it at `GET /viewer`, and connect it live to the OpenEnv backend - so every tick, `tremor_arv` from the running environment gets translated into proportional arm jitter. When the agent applies good DBS and tremor drops, the arm visibly steadies. It provides an intuitive visual representation of how changes in simulated tremor intensity affect musculoskeletal movement.
 
 **Clinical reward terms** (`graders/`, `REWARD_DESIGN.md`)
 Every weight and formula in the grader cites a specific clinical paper - force weighting from Limousin 1995, 130 Hz optimum from Kühn 2008, beta time-in-range from Tinkhauser 2017, safety threshold from Swann 2018, smoothness penalty from Velisar 2019.
@@ -44,8 +44,8 @@ BibTeX for the verified entries: [`references.bib`](./references.bib).
 **Computational modeling and RL-for-DBS**
 
 8. Fleming, J. E., Senneff, S., & Lowery, M. M. (2023). Multivariable closed-loop control of deep brain stimulation for Parkinson's disease. *J Neural Eng*, 20(5), 056029. https://doi.org/10.1088/1741-2552/acfbfa
-9. Fleming, J. E., Dunn, E., & Lowery, M. M. (2020). Simulation of closed-loop DBS control schemes for suppression of pathological beta oscillations. *Front Neurosci*, 14, 166. https://doi.org/10.3389/fnins.2020.00166
-10. Krylov, D. et al. (2020). Reinforcement Learning Framework for Deep Brain Stimulation Study. *IJCAI-20*. https://doi.org/10.24963/ijcai.2020/394
+9. Fleming, J. E., Dunn, E., & Lowery, M. M. (2020). Simulation of Closed-Loop Deep Brain Stimulation Control Schemes for Suppression of Pathological Beta Oscillations in Parkinson's Disease. *Front Neurosci*, 14, 166. https://doi.org/10.3389/fnins.2020.00166
+10. Krylov, D., Tachet des Combes, R., Laroche, R., Rosenblum, M., & Dylov, D. V. (2020). Reinforcement Learning Framework for Deep Brain Stimulation Study. *IJCAI-20*. https://doi.org/10.24963/ijcai.2020/394
 11. Krylov, D., Dylov, D. V., & Rosenblum, M. (2020). Reinforcement learning for suppression of collective activity in oscillatory ensembles. *Chaos*, 30(3), 033126. https://doi.org/10.1063/1.5128909
 12. Caggiano, V. et al. (2022). MyoSuite: A contact-rich simulation suite for musculoskeletal motor control. *arXiv*. https://doi.org/10.48550/arXiv.2205.13600
 

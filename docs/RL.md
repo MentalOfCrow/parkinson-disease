@@ -42,6 +42,11 @@ obs, reward, terminated, truncated, info = env.step(env.action_space.sample())
 To run another task or patient profile in the same environment, pass it to `reset`:
 `env.reset(seed=0, options={"task_id": "hard", "patient_profile_id": "fragile"})`.
 
+Both `reset()` and every `step()` return the selected profile ID as a string in
+`info["patient_profile_id"]`. If you leave the profile unspecified, this is the ID sampled
+for the episode. A reset override applies to one episode only. The profile ID stays out
+of the observation vector.
+
 To print the state while debugging a policy, create the environment with
 `gym.make("MotorAssist/easy-v0", render_mode="ansi")`: after each step, `env.render()` returns a line
 with the stimulation the environment applied (and the request, if the task's limits clipped it),

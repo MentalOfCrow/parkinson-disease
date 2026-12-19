@@ -46,7 +46,9 @@ cd parkinsons_Motor && uv run pytest     # runs every public task end to end
 ```
 
 Without `make`, run `python scripts/check_setup.py` from the repository root. It works with any
-Python, even before `uv sync`.
+Python, even before `uv sync`. If a calibration CSV cannot be read, the doctor names the file
+and exits with status 1. Check its path and read permissions. In `--json` mode,
+`calibration.unreadable` maps each affected filename to its error and is omitted otherwise.
 
 Common tasks are also available through `make` (run `make help`: `make install`, `make test`,
 `make lint`, `make serve`, …).
@@ -94,6 +96,14 @@ through each, including how to put a policy on the leaderboard.
 ## The test suite
 
 `cd parkinsons_Motor && uv run pytest` (or `make test`) runs the offline test suite.
+From the repository root, pass extra pytest arguments to `make test` with `PYTEST_ARGS`
+(paths are relative to `parkinsons_Motor/`):
+
+```bash
+make test PYTEST_ARGS="tests/test_version.py"
+make test PYTEST_ARGS="-k version -rs"
+```
+
 If a check fails in CI, see the [CI Check Troubleshooting Guide](./docs/CI_TROUBLESHOOTING.md).
 If one fails, this table says what it protects:
 

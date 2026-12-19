@@ -7,6 +7,7 @@ PKG := parkinsons_Motor
 RUFF_VERSION := 0.17.6
 PYRIGHT_VERSION := 1.1.414
 DOCS_ADDR ?= 127.0.0.1:8000
+PYTEST_ARGS ?=
 
 help:  ## List available targets
 	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -20,8 +21,8 @@ doctor:  ## Check the local setup without changing it (Python, packages, LFS dat
 	@test -d $(PKG)/.venv || { echo "No $(PKG)/.venv yet: run 'python scripts/check_setup.py', or 'make install'."; exit 1; }
 	$(UV) run --no-sync --no-python-downloads --project $(PKG) python scripts/check_setup.py
 
-test:  ## Run the test suite
-	cd $(PKG) && $(UV) run pytest
+test:  ## Run the test suite (use PYTEST_ARGS="..." to pass extra pytest arguments)
+	cd $(PKG) && $(UV) run pytest$(if $(PYTEST_ARGS), $(PYTEST_ARGS))
 
 coverage:  ## Run the tests with a coverage report
 	cd $(PKG) && $(UV) run pytest --cov --cov-report=term-missing:skip-covered

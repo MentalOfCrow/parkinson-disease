@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from unittest.mock import mock_open
 
 import pytest
 
@@ -46,6 +47,49 @@ def test_lfs_pointer_files_fail_with_the_fix(check_setup, capsys) -> None:
     out = capsys.readouterr().out
     assert "1 calibration files are Git LFS pointers: b.csv" in out
     assert "git lfs pull" in out
+
+
+@pytest.mark.parametrize("with_pointer", [False, True])
+def test_unreadable_calibration_fails_in_text_and_json(
+    check_setup, monkeypatch, capsys, with_pointer
+) -> None:
+    blocked = check_setup.CALIBRATION_DIR / "a.csv"
+    if with_pointer:
+        (check_setup.CALIBRATION_DIR / "b.csv").write_text(POINTER)
+
+    def open_csv(path, mode):
+        if path == blocked:
+            raise PermissionError("access denied")
+        return open(path, mode)
+
+    monkeypatch.setattr(check_setup, "open", open_csv, raising=False)
+    assert check_setup.main() == 1
+    text = capsys.readouterr()
+    assert text.err == ""
+    assert "[FAIL] cannot read a.csv: access denied" in text.out
+    assert ("Git LFS pointers: b.csv" in text.out) == with_pointer
+    assert ("git lfs pull" in text.out) == with_pointer
+
+    assert check_setup.main(["--json"]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    payload = json.loads(captured.out)
+    assert payload["ok"] is False
+    calibration = payload["calibration"]
+    assert calibration["ok"] is False
+    assert calibration["files"] == 2
+    assert calibration["unreadable"] == {"a.csv": "access denied"}
+    assert calibration["pointers"] == (["b.csv"] if with_pointer else [])
+
+
+def test_calibration_read_error_after_open(check_setup, monkeypatch) -> None:
+    opener = mock_open()
+    opener.return_value.read.side_effect = OSError("I/O error")
+    monkeypatch.setattr(check_setup, "open", opener, raising=False)
+    entry = check_setup.calibration_entry()
+    assert entry["ok"] is False
+    assert entry["unreadable"] == {"a.csv": "I/O error", "b.csv": "I/O error"}
+    assert "git lfs" not in entry["fix"]
 
 
 def test_missing_calibration_data_fails(check_setup, tmp_path: Path, monkeypatch, capsys) -> None:

@@ -35,6 +35,8 @@ compatibility but is no longer used by the notebook; ``replay_grpo`` is the
 recommended path.
 """
 
+from typing import TYPE_CHECKING
+
 from .evaluation import EvaluationSuite, MetricResult
 from .llm_eval import (
     eval_with_adapter_disabled,
@@ -56,6 +58,14 @@ from .replay_grpo import (
     make_replay_reward_fn,
 )
 from .trajectory import DBSTrajectory, DBSTrajectoryDataset, DBSTrajectoryStep
+
+if TYPE_CHECKING:
+    from .clinical_benchmark import (
+        CLINICAL_TARGETS,
+        LiteratureTarget,
+        compare_to_literature,
+    )
+    from .rollout_collection import collect_trajectories
 
 __all__ = [
     # offline analysis surface

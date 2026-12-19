@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from ..tasks import get_task
 
@@ -67,7 +67,7 @@ def plot_training_dashboard(
     axis (per-task curves) since our env is a curriculum.
     """
     try:
-        import matplotlib.pyplot as plt
+        import matplotlib.pyplot as plt  # pyright: ignore[reportMissingImports]
         import pandas as pd
     except ImportError as exc:  # pragma: no cover
         raise RuntimeError("matplotlib + pandas required for plot_training_dashboard") from exc
@@ -111,11 +111,12 @@ def plot_training_dashboard(
 
     palette = ["tab:blue", "tab:orange", "tab:red", "tab:purple", "tab:brown", "tab:pink"]
     for i, task_id in enumerate(train_tasks):
-        sub = df[df["task_id"] == task_id]
+        sub = cast("pd.DataFrame", df[df["task_id"] == task_id])
         if len(sub):
+            scores = cast("pd.Series", sub["grader_score"])
             axes[2].plot(
                 sub["step"],
-                sub["grader_score"].rolling(3, min_periods=1).mean(),
+                scores.rolling(3, min_periods=1).mean(),
                 label=task_id,
                 color=palette[i % len(palette)],
                 marker="o",
@@ -160,9 +161,13 @@ def plot_training_loss(
     ``log_history`` is the list TRL writes after every logging step:
     each row is a dict that may contain ``loss``, ``reward``, ``kl``,
     ``grad_norm``, ``learning_rate`` and a ``step`` key.
+
+    A row whose step or value cannot be converted to a number is skipped
+    as a whole, so the step and value series always stay the same length
+    and the remaining valid rows still plot.
     """
     try:
-        import matplotlib.pyplot as plt
+        import matplotlib.pyplot as plt  # pyright: ignore[reportMissingImports]
     except ImportError as exc:  # pragma: no cover
         raise RuntimeError("matplotlib required for plot_training_loss") from exc
     png_path = Path(png_path)
@@ -178,10 +183,12 @@ def plot_training_loss(
             if v is None:
                 continue
             try:
-                ys.append(float(v))
-                xs.append(int(row.get("step", i)))
+                x = int(row.get("step", i))
+                y = float(v)
             except (TypeError, ValueError):
                 continue
+            xs.append(x)
+            ys.append(y)
         return xs, ys
 
     fig, axes = plt.subplots(2, 2, figsize=(13, 8))
@@ -246,7 +253,7 @@ def plot_baseline_vs_trained(
     ``mean_score``, ``std_score`` (the shape ``evaluate_model_suite`` returns).
     """
     try:
-        import matplotlib.pyplot as plt
+        import matplotlib.pyplot as plt  # pyright: ignore[reportMissingImports]
         import numpy as np
     except ImportError as exc:  # pragma: no cover
         raise RuntimeError("matplotlib + numpy required for plot_baseline_vs_trained") from exc
@@ -363,9 +370,13 @@ def compare_trajectories(
 
     Qualitative before/after behaviour. We extract amplitude / β / tremor / side-effect-load
     from the ``history`` strings written by ``rollout_episode_async``.
+
+    A history line whose fields cannot all be converted to numbers is
+    skipped as a whole, so every series stays the same length and the
+    remaining valid lines still plot.
     """
     try:
-        import matplotlib.pyplot as plt
+        import matplotlib.pyplot as plt  # pyright: ignore[reportMissingImports]
     except ImportError as exc:  # pragma: no cover
         raise RuntimeError("matplotlib required for compare_trajectories") from exc
     # Lazy import to avoid the circular dep on parkinsons_Motor.train at
@@ -379,19 +390,19 @@ def compare_trajectories(
     png_path.parent.mkdir(parents=True, exist_ok=True)
 
     def _parse(traj: Any) -> dict[str, Any]:
-        is_traj = _Trajectory is not None and isinstance(traj, _Trajectory)
-        if is_traj:
+        if _Trajectory is not None and isinstance(traj, _Trajectory):
             history = traj.history
             task_id = traj.task_id
             seed = traj.seed
             grader = traj.grader_score
             success = traj.episode_success
         else:
-            history = list(traj.get("history") or [])
-            task_id = str(traj.get("task_id", ""))
-            seed = traj.get("seed")
-            grader = float(traj.get("grader_score", 0.0))
-            success = bool(traj.get("episode_success", False))
+            traj_map: Mapping[str, Any] = traj
+            history = list(traj_map.get("history") or [])
+            task_id = str(traj_map.get("task_id", ""))
+            seed = traj_map.get("seed")
+            grader = float(traj_map.get("grader_score", 0.0))
+            success = bool(traj_map.get("episode_success", False))
 
         out: dict[str, Any] = {
             "step": [],
@@ -409,14 +420,18 @@ def compare_trajectories(
             if "step" not in parts:
                 continue
             try:
-                out["step"].append(int(parts["step"]))
-                out["amp"].append(float(parts.get("amp", 0)))
-                out["beta"].append(float(parts.get("beta", 0)))
-                out["tremor"].append(float(parts.get("tremor", 0)))
-                out["se"].append(float(parts.get("se", 0)))
-                out["reward"].append(float(parts.get("r", 0)))
+                parsed = {
+                    "step": int(parts["step"]),
+                    "amp": float(parts.get("amp", 0)),
+                    "beta": float(parts.get("beta", 0)),
+                    "tremor": float(parts.get("tremor", 0)),
+                    "se": float(parts.get("se", 0)),
+                    "reward": float(parts.get("r", 0)),
+                }
             except (TypeError, ValueError):
                 continue
+            for key, value in parsed.items():
+                out[key].append(value)
         out["task_id"] = task_id
         out["seed"] = seed
         out["grader"] = grader

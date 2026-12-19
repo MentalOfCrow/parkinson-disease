@@ -23,7 +23,7 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
-from .core.models import ParkinsonsMotorAction
+from .core.models import ParkinsonsMotorAction, ParkinsonsMotorObservation
 from .server.parkinsons_Motor_environment import ParkinsonsMotorEnvironment
 from .tasks.registry import TASK_REGISTRY, get_task
 
@@ -191,14 +191,14 @@ class MotorAssistGymEnv(gym.Env):
             patient_profile_id=options.get("patient_profile_id", self.patient_profile_id),
         )
         self._last_obs, self._last_action, self._last_reward = obs, None, None
-        return encode_observation(obs, 0, self._n_steps), self._info()
+        return encode_observation(obs, 0, self._n_steps), self._info(obs)
 
     def step(self, action: np.ndarray) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
         env_action = to_action(action, rescaled=self.rescale_actions)
         obs = self._env.step(env_action)
         self._step += 1
         terminated = bool(obs.done)
-        info = self._info()
+        info = self._info(obs)
         grade = 0.0
         if terminated:
             grade = float(obs.grader_score)
@@ -252,8 +252,13 @@ class MotorAssistGymEnv(gym.Env):
             f"side_effect_load {obs.side_effect_load:.3f} | reward {reward_text}"
         )
 
-    def _info(self) -> dict[str, Any]:
-        return {"task_id": self._episode_task, "seed": self._seed, "step": self._step}
+    def _info(self, obs: ParkinsonsMotorObservation) -> dict[str, Any]:
+        return {
+            "task_id": self._episode_task,
+            "patient_profile_id": str(obs.metadata["patient_profile_id"]),
+            "seed": self._seed,
+            "step": self._step,
+        }
 
 
 def _register() -> None:

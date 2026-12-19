@@ -23,6 +23,7 @@ from typing import Any
 
 from parkinsons_Motor import __version__
 from parkinsons_Motor.evaluation.eval_suite import provenance, summarize_scores
+from parkinsons_Motor.patient_profiles import PROFILE_REGISTRY
 from parkinsons_Motor.policies import EpisodeResult, list_policies, make_policy, run_episode
 from parkinsons_Motor.tasks.registry import TASK_REGISTRY
 
@@ -64,12 +65,31 @@ def expand_tasks(specs: Iterable[str]) -> list[str]:
     return tasks
 
 
+class SeedSpecError(ValueError):
+    """A ``--seeds`` value the evaluator cannot read."""
+
+
 def parse_seeds(specs: Iterable[str]) -> list[int]:
-    """Expand ranges and keep each seed once, in first-seen order."""
+    """Expand ranges and keep each seed once, in first-seen order.
+
+    A seed is a whole number, or a range ``low-high`` of whole numbers where
+    ``low`` is not larger than ``high``. Anything else raises ``SeedSpecError``
+    with the offending value, so the CLI can refuse it instead of printing a
+    traceback or evaluating an empty run.
+    """
     seeds: list[int] = []
     for spec in specs:
         lo, sep, hi = spec.partition("-")
-        seeds.extend(range(int(lo), int(hi) + 1) if sep else [int(lo)])
+        try:
+            low = int(lo)
+            high = int(hi) if sep else low
+        except ValueError:
+            raise SeedSpecError(
+                f"seed {spec!r} is not a whole number or a range like 0-9"
+            ) from None
+        if high < low:
+            raise SeedSpecError(f"seed range {spec!r} runs backwards: {low} is larger than {high}")
+        seeds.extend(range(low, high + 1))
     return list(dict.fromkeys(seeds))
 
 
@@ -152,11 +172,29 @@ def report_paths(out: Path) -> tuple[Path, Path]:
     return out.with_suffix(".json"), out.with_suffix(".csv")
 
 
+def same_output_file(a: Path, b: Path) -> bool:
+    """Whether writing ``a`` and then ``b`` would write the same file.
+
+    Paths are first compared after resolving and normalizing them, so ``sub/../run.csv`` and
+    an absolute ``run.csv`` match. When both paths already exist, ``os.path.samefile`` also
+    catches names the text comparison can't see: another letter case on a case-insensitive
+    file system (``Run.json`` and ``run.json`` on macOS and Windows) or a hard link. For a
+    path that doesn't exist yet only the text comparison applies, so two new names that
+    differ only in case on a case-insensitive file system are not caught.
+    """
+    if os.path.normcase(a.resolve()) == os.path.normcase(b.resolve()):
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except OSError:  # at least one of them doesn't exist yet
+        return False
+
+
 def write_report(report: dict[str, Any], out: Path) -> tuple[Path, Path]:
     out.parent.mkdir(parents=True, exist_ok=True)
     json_path, csv_path = report_paths(out)
-    json_path.write_text(json.dumps(report, indent=2) + "\n")
-    with csv_path.open("w", newline="") as fh:
+    json_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    with csv_path.open("w", encoding="utf-8", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=CSV_FIELDS, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(report["episodes"])
@@ -183,26 +221,37 @@ def main(argv: Sequence[str] | None = None) -> None:
     ap.add_argument(
         "--patient-profile", default=None, help="patient profile id (default: the task's)"
     )
+    ap.add_argument(
+        "--list-profiles", action="store_true", help="list patient profile IDs and exit"
+    )
     ap.add_argument("--out", type=Path, default=None, help="write <out>.json and <out>.csv")
     ap.add_argument(
         "--trajectories", type=Path, default=None, help="write every episode's steps as JSONL"
     )
     args = ap.parse_args(argv)
+    if args.list_profiles:
+        print("\n".join(PROFILE_REGISTRY))
+        return
+
     # The trajectories are written first, so a report on the same file would replace them.
     # Checked before any episode runs or any file is touched.
     if args.out and args.trajectories:
-        trajectories = os.path.normcase(args.trajectories.resolve())
         for path in report_paths(args.out):
-            if os.path.normcase(path.resolve()) == trajectories:
+            if same_output_file(path, args.trajectories):
                 ap.error(
                     f"--trajectories {args.trajectories} is the report file {path} that "
                     f"--out {args.out} writes; choose another --trajectories path or --out name"
                 )
 
+    try:
+        seeds = parse_seeds(args.seeds)
+    except SeedSpecError as exc:
+        ap.error(str(exc))
+
     report = evaluate(
         args.policies,
         expand_tasks(args.tasks),
-        parse_seeds(args.seeds),
+        seeds,
         patient_profile_id=args.patient_profile,
         trajectories=args.trajectories,
     )

@@ -144,6 +144,17 @@ def test_plot_training_loss_tolerates_missing_and_bad_values(tmp_path: Path) -> 
     _assert_png(plots.plot_training_loss(history, tmp_path / "loss.png"))
 
 
+def test_plot_training_loss_skips_row_with_invalid_step(tmp_path: Path) -> None:
+    # A valid loss with an unconvertible step must not leave the value
+    # series longer than the step series. The valid rows still plot.
+    history = [
+        {"step": 1, "loss": 0.9, "reward": 0.1},
+        {"step": "not-a-step", "loss": 0.8, "reward": 0.15},
+        {"step": 3, "loss": 0.6, "reward": 0.3},
+    ]
+    _assert_png(plots.plot_training_loss(history, tmp_path / "loss.png"))
+
+
 def test_plot_baseline_vs_trained(tmp_path: Path) -> None:
     out = plots.plot_baseline_vs_trained(BASELINE_RESULTS, TRAINED_RESULTS, tmp_path / "cmp.png")
     _assert_png(out)
@@ -156,6 +167,30 @@ def test_compare_trajectories_from_mappings(tmp_path: Path) -> None:
         "grader_score": 0.55,
         "episode_success": True,
         "history": [*_history([0.8, 0.8, 0.8]), "malformed line", "amp=1.0 without a step"],
+    }
+    trained = {
+        "task_id": "easy",
+        "seed": 0,
+        "grader_score": 0.61,
+        "episode_success": True,
+        "history": _history([0.5, 1.0, 1.2]),
+    }
+    _assert_png(plots.compare_trajectories(base, trained, tmp_path / "traj.png"))
+
+
+def test_compare_trajectories_skips_line_with_invalid_amplitude(tmp_path: Path) -> None:
+    # A valid step with an unconvertible amplitude must not leave the step
+    # series longer than the amplitude series. The valid lines still plot.
+    base = {
+        "task_id": "easy",
+        "seed": 0,
+        "grader_score": 0.55,
+        "episode_success": True,
+        "history": [
+            *_history([0.8, 0.8]),
+            "step=2 amp=not-a-number => beta=0.500 tremor=0.100 se=0.020 r=+0.50",
+            "step=3 amp=0.90 => beta=0.500 tremor=0.100 se=0.030 r=+0.50",
+        ],
     }
     trained = {
         "task_id": "easy",

@@ -416,8 +416,16 @@ def get_window_at(brain_state: CalibratedBrainState, t_s: float) -> WindowFeatur
 
 
 def get_window_idx(brain_state: CalibratedBrainState, idx: int) -> WindowFeatures:
-    """Return the WindowFeatures at position idx in the timeline."""
+    """Return the WindowFeatures at position idx in the timeline.
+
+    An idx outside the timeline is clamped to its first or last window. An empty
+    timeline raises, unlike ``get_window_at``, which falls back to a zeroed window:
+    the environment reads this window as the patient's baseline at every step, so a
+    made-up one would let an episode run on numbers that mean nothing.
+    """
     tl = brain_state.timeline
+    if not tl:
+        raise ValueError("CalibratedBrainState.timeline is empty")
     return tl[max(0, min(idx, len(tl) - 1))]
 
 

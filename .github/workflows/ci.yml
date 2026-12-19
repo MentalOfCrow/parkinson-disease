@@ -81,6 +81,30 @@ jobs:
           uv run pytest --cov --cov-report=term-missing:skip-covered
           --cov-report=markdown-append:"$GITHUB_STEP_SUMMARY"
 
+  plot-tests:
+    name: Plot tests (analysis extra)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: parkinsons_Motor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: true # calibration data is stored in Git LFS
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.11"
+          enable-cache: true
+          cache-dependency-glob: parkinsons_Motor/uv.lock
+      - name: Install (locked, with analysis)
+        run: uv sync --locked --extra dev --extra analysis
+      - name: Run training plot tests
+        env:
+          MPLBACKEND: Agg
+        run: uv run pytest -v -rs tests/test_training_plots.py
+
   docker:
     name: Docker image (Hugging Face Space)
     runs-on: ubuntu-24.04

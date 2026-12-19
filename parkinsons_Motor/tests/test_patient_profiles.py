@@ -48,6 +48,63 @@ def test_get_profiles_preserves_order() -> None:
     assert [p.profile_id for p in get_profiles(ids)] == ids
 
 
+def test_get_profile_returns_registered_profile_for_all_ids() -> None:
+    for profile_id, expected in PROFILE_REGISTRY.items():
+        assert get_profile(profile_id) == expected
+
+
+def test_unknown_profile_error_names_id_and_available_profiles() -> None:
+    with pytest.raises(ValueError) as exc_info:
+        get_profile("missing_profile")
+
+    message = str(exc_info.value)
+    assert "missing_profile" in message
+    for available_id in PROFILE_REGISTRY:
+        assert available_id in message
+
+
+def test_get_profiles_preserves_reversed_order() -> None:
+    reversed_ids = list(reversed(list(PROFILE_REGISTRY)))
+    result = get_profiles(reversed_ids)
+    assert [p.profile_id for p in result] == reversed_ids
+    assert result == [PROFILE_REGISTRY[pid] for pid in reversed_ids]
+
+
+def test_get_profiles_preserves_repeated_ids() -> None:
+    ids = ["balanced", "fragile", "balanced", "refractory", "balanced"]
+    result = get_profiles(ids)
+    assert [p.profile_id for p in result] == ids
+    assert result == [PROFILE_REGISTRY[pid] for pid in ids]
+
+
+@pytest.mark.parametrize(
+    "empty_input",
+    [
+        [],
+        (),
+        (pid for pid in ()),
+    ],
+)
+def test_get_profiles_handles_empty_iterables(empty_input) -> None:
+    assert get_profiles(empty_input) == []
+
+
+def test_get_profiles_accepts_generator_of_valid_ids() -> None:
+    ids = ("responsive", "fragile")
+    result = get_profiles(pid for pid in ids)
+    assert [p.profile_id for p in result] == list(ids)
+
+
+def test_get_profiles_raises_on_any_unknown_id() -> None:
+    with pytest.raises(ValueError) as exc_info:
+        get_profiles(["balanced", "unknown_profile", "fragile"])
+
+    message = str(exc_info.value)
+    assert "unknown_profile" in message
+    for available_id in PROFILE_REGISTRY:
+        assert available_id in message
+
+
 @pytest.mark.parametrize("task_id", PUBLIC_TASKS)
 def test_every_task_draws_only_its_allowed_profiles(task_id: str) -> None:
     allowed = set(TASK_REGISTRY[task_id].patient_profile_ids)

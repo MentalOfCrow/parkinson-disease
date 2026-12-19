@@ -1,11 +1,17 @@
 """Episode trajectories: recording, JSONL round trip, and consistency with the grade."""
 
+import json
+
 import pytest
 
 from parkinsons_Motor.evaluation.evaluate import evaluate
 from parkinsons_Motor.policies import make_policy, run_episode
 from parkinsons_Motor.tasks.registry import TASK_REGISTRY
-from parkinsons_Motor.training.trajectory import DBSTrajectory, DBSTrajectoryDataset
+from parkinsons_Motor.training.trajectory import (
+    DBSTrajectory,
+    DBSTrajectoryDataset,
+    DBSTrajectoryStep,
+)
 
 
 @pytest.fixture(scope="module")
@@ -264,3 +270,174 @@ def test_snapshot_supports_nested_json_values_beyond_the_recursion_limit():
     for _ in range(1_200):
         saved = saved[0]
     assert saved == {"value": 1}
+def test_jsonl_round_trip_empty_trajectory_preserves_all_fields(tmp_path):
+    traj = DBSTrajectory(
+        episode_id="empty-ep-1",
+        task_id="medium",
+        seed=42,
+        policy="heuristic",
+        steps=[],
+        total_reward=-1.25,
+        grader_score=0.75,
+        grader_components={"beta": 0.8, "tremor": 0.7},
+        success=True,
+        invalid_count=2,
+        env_error="reset warning",
+        metadata={"source": "synthetic", "tags": ["a", "b"]},
+    )
+    path = tmp_path / "empty_steps.jsonl"
+
+    DBSTrajectoryDataset([traj]).save_jsonl(path)
+    loaded = DBSTrajectoryDataset.load_jsonl(path)
+
+    assert len(loaded) == 1
+    round_tripped = loaded[0]
+    assert round_tripped.episode_id == "empty-ep-1"
+    assert round_tripped.task_id == "medium"
+    assert round_tripped.seed == 42
+    assert round_tripped.policy == "heuristic"
+    assert round_tripped.steps == []
+    assert round_tripped.n_steps == 0
+    assert round_tripped.total_reward == pytest.approx(-1.25)
+    assert round_tripped.grader_score == pytest.approx(0.75)
+    assert round_tripped.grader_components == {"beta": 0.8, "tremor": 0.7}
+    assert round_tripped.success is True
+    assert round_tripped.invalid_count == 2
+    assert round_tripped.env_error == "reset warning"
+    assert round_tripped.metadata == {"source": "synthetic", "tags": ["a", "b"]}
+    assert round_tripped.to_dict() == traj.to_dict()
+
+
+def test_jsonl_round_trip_unicode_completion_unparsed_and_metadata(tmp_path):
+    unicode_completion = "β-band oscillation: 13–30 Hz — café, naïve, 日本語, 🧠"
+    metadata = {"task_description": "Suppress β-band", "notes": ["α", "β", "γ"]}
+    traj = DBSTrajectory(
+        episode_id="unicode-ep-1",
+        task_id="hard",
+        seed=7,
+        policy="llm",
+        steps=[
+            DBSTrajectoryStep(
+                step_index=0,
+                action={"dbs_amplitude": 2.5, "dbs_pulse_width": 60.0, "dbs_frequency": 130.0},
+                observation={"beta_arv": 0.42, "tremor_arv": 0.15},
+                reward=-0.3,
+                done=True,
+                parsed=False,
+                completion_text=unicode_completion,
+            )
+        ],
+        total_reward=-0.3,
+        grader_score=0.5,
+        invalid_count=1,
+        metadata=metadata,
+    )
+    path = tmp_path / "unicode.jsonl"
+
+    DBSTrajectoryDataset([traj]).save_jsonl(path)
+    loaded = DBSTrajectoryDataset.load_jsonl(path)
+
+    assert len(loaded) == 1
+    round_tripped = loaded[0]
+    assert round_tripped.n_steps == 1
+    assert round_tripped.steps[0].completion_text == unicode_completion
+    assert round_tripped.steps[0].parsed is False
+    assert round_tripped.metadata == metadata
+    assert round_tripped.to_dict() == traj.to_dict()
+
+
+def test_load_jsonl_applies_optional_field_defaults(tmp_path):
+    minimal_traj = {"episode_id": "minimal-1", "task_id": "easy"}
+    minimal_step_traj = {
+        "episode_id": "minimal-step-1",
+        "task_id": "hard",
+        "steps": [
+            {
+                "step_index": 0,
+                "action": {"dbs_amplitude": 1.0},
+                "observation": {"beta_arv": 0.2},
+                "reward": 0.5,
+                "done": True,
+            }
+        ],
+    }
+    path = tmp_path / "defaults.jsonl"
+    path.write_text(
+        "\n".join([json.dumps(minimal_traj), json.dumps(minimal_step_traj)]) + "\n",
+        encoding="utf-8",
+    )
+
+    loaded = DBSTrajectoryDataset.load_jsonl(path)
+
+    assert len(loaded) == 2
+
+    first = loaded[0]
+    assert first.episode_id == "minimal-1"
+    assert first.task_id == "easy"
+    assert first.seed is None
+    assert first.policy == "llm"
+    assert first.steps == []
+    assert first.total_reward == 0.0
+    assert first.grader_score == 0.0
+    assert first.grader_components == {}
+    assert first.success is False
+    assert first.invalid_count == 0
+    assert first.env_error is None
+    assert first.metadata == {}
+
+    second = loaded[1]
+    assert len(second.steps) == 1
+    assert second.steps[0].parsed is True
+    assert second.steps[0].completion_text is None
+
+
+def test_load_jsonl_ignores_blank_and_whitespace_lines(tmp_path):
+    t1 = DBSTrajectory(episode_id="ep-1", task_id="easy")
+    t2 = DBSTrajectory(episode_id="ep-2", task_id="medium")
+    content = (
+        "\n"
+        "   \n"
+        "\t\r\n"
+        f"{json.dumps(t1.to_dict())}\n"
+        "\n"
+        "    \t  \n"
+        "\r\n"
+        f"{json.dumps(t2.to_dict())}\n"
+        "   \r\n"
+        ""
+    )
+    path = tmp_path / "whitespace.jsonl"
+    path.write_text(content, encoding="utf-8", newline="")
+
+    loaded = DBSTrajectoryDataset.load_jsonl(path)
+
+    assert [t.episode_id for t in loaded] == ["ep-1", "ep-2"]
+
+
+def test_load_jsonl_empty_file_returns_empty_dataset(tmp_path):
+    path = tmp_path / "empty.jsonl"
+    path.write_text("", encoding="utf-8")
+    assert path.stat().st_size == 0
+
+    loaded = DBSTrajectoryDataset.load_jsonl(path)
+
+    assert len(loaded) == 0
+    assert loaded.trajectories == []
+
+
+def test_save_jsonl_overwrite_and_append_behavior(tmp_path):
+    path = tmp_path / "save_modes.jsonl"
+    t1 = DBSTrajectory(episode_id="ep-1", task_id="easy")
+    t2 = DBSTrajectory(episode_id="ep-2", task_id="easy")
+    t3 = DBSTrajectory(episode_id="ep-3", task_id="medium")
+    t4 = DBSTrajectory(episode_id="ep-4", task_id="hard")
+
+    DBSTrajectoryDataset([t1]).save_jsonl(path)
+    DBSTrajectoryDataset([t2]).save_jsonl(path, append=True)
+    assert [t.episode_id for t in DBSTrajectoryDataset.load_jsonl(path)] == ["ep-1", "ep-2"]
+
+    DBSTrajectoryDataset([t3]).save_jsonl(path)
+    assert [t.episode_id for t in DBSTrajectoryDataset.load_jsonl(path)] == ["ep-3"]
+
+    DBSTrajectoryDataset([t4]).save_jsonl(path, append=False)
+    assert [t.episode_id for t in DBSTrajectoryDataset.load_jsonl(path)] == ["ep-4"]

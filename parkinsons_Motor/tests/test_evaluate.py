@@ -2,11 +2,14 @@
 
 import csv
 import json
+import os
+from pathlib import Path
 
 import pytest
 
 from parkinsons_Motor.evaluation.evaluate import (
     TASK_GROUPS,
+    SeedSpecError,
     evaluate,
     expand_tasks,
     main,
@@ -14,6 +17,7 @@ from parkinsons_Motor.evaluation.evaluate import (
     to_markdown,
     write_report,
 )
+from parkinsons_Motor.patient_profiles import PROFILE_REGISTRY
 from parkinsons_Motor.tasks.registry import TASK_REGISTRY
 
 
@@ -46,6 +50,26 @@ def test_cli_evaluates_each_seed_once(monkeypatch):
     monkeypatch.setattr(evaluate_module, "to_markdown", lambda report: "")
     main(["--seeds", "5", "1-2", "5", "2-3"])
     assert calls == [[5, 1, 2, 3]]
+
+
+def test_cli_lists_profiles_without_running_evaluation(monkeypatch, tmp_path, capsys):
+    from parkinsons_Motor.evaluation import evaluate as evaluate_module
+
+    def unexpected_evaluation(*args, **kwargs):
+        pytest.fail("Listing profiles started an evaluation")
+
+    monkeypatch.setattr(evaluate_module, "evaluate", unexpected_evaluation)
+    args = [
+        "--list-profiles",
+        "--out",
+        str(tmp_path / "report"),
+        "--trajectories",
+        str(tmp_path / "trajectories.jsonl"),
+    ]
+    assert main(args) is None
+
+    assert capsys.readouterr().out.splitlines() == list(PROFILE_REGISTRY)
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.fixture(scope="module")
@@ -93,6 +117,34 @@ def test_markdown_marks_the_oracle(report):
     md = to_markdown(report)
     assert "| reference (oracle) |" in md
     assert "| const_mid |" in md
+
+
+def test_write_report_uses_utf8(tmp_path, monkeypatch):
+    policy = "café, 東京"
+    report = {"episodes": [{"policy": policy}]}
+    encodings = {}
+    original_open = Path.open
+    original_write_text = Path.write_text
+
+    # Check the arguments before pathlib can substitute the platform default.
+    def record_write_text(path, data, *args, **kwargs):
+        encodings[path] = kwargs.get("encoding")
+        return original_write_text(path, data, *args, **kwargs)
+
+    def record_open(path, mode="r", *args, **kwargs):
+        if "w" in mode and path.suffix == ".csv":
+            encodings[path] = kwargs.get("encoding")
+        return original_open(path, mode, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "write_text", record_write_text)
+        patch.setattr(Path, "open", record_open)
+        json_path, csv_path = write_report(report, tmp_path / "synthetic")
+
+    assert encodings == {json_path: "utf-8", csv_path: "utf-8"}
+    assert json.loads(json_path.read_text(encoding="utf-8")) == report
+    with csv_path.open(encoding="utf-8", newline="") as stream:
+        assert [row["policy"] for row in csv.DictReader(stream)] == [policy]
 
 
 def test_files_round_trip(report, tmp_path):
@@ -245,3 +297,87 @@ def test_cli_compares_normalized_output_paths(tmp_path, monkeypatch, capsys, no_
 def test_cli_starts_the_evaluation_when_output_paths_differ(tmp_path, no_evaluation):
     with pytest.raises(_EvaluationStarted):
         main(["--out", str(tmp_path / "run"), "--trajectories", str(tmp_path / "run.jsonl")])
+
+
+# ── #330: a seed the evaluator cannot read is refused at the CLI boundary ──
+
+
+@pytest.mark.parametrize("specs", [["abc"], ["4-1"], ["1-"], ["-2"], ["0-3", "x"], ["3.5"]])
+def test_parse_seeds_refuses_unusable_specs(specs):
+    with pytest.raises(SeedSpecError):
+        parse_seeds(specs)
+
+
+def test_parse_seeds_names_the_offending_value():
+    with pytest.raises(SeedSpecError) as caught:
+        parse_seeds(["0-2", "abc"])
+    assert "'abc'" in str(caught.value)
+
+
+def test_parse_seeds_keeps_valid_mixed_input_in_order():
+    assert parse_seeds(["0-2", "5", "1-3"]) == [0, 1, 2, 5, 3]
+
+
+@pytest.mark.parametrize("seeds", ["abc", "4-1"])
+def test_cli_refuses_a_bad_seed_with_status_2(monkeypatch, capsys, seeds):
+    from parkinsons_Motor.evaluation import evaluate as evaluate_module
+
+    monkeypatch.setattr("sys.argv", ["evaluate", "--seeds", seeds])
+    with pytest.raises(SystemExit) as caught:
+        evaluate_module.main()
+    assert caught.value.code == 2
+    assert seeds in capsys.readouterr().err
+
+
+def _case_insensitive(directory):
+    probe = directory / "CaseProbe"
+    probe.write_text("")
+    try:
+        return (directory / "caseprobe").exists()
+    finally:
+        probe.unlink()
+
+
+def test_cli_rejects_a_case_alias_of_an_existing_report_file(
+    tmp_path, monkeypatch, capsys, no_evaluation
+):
+    if not _case_insensitive(tmp_path):
+        pytest.skip("the temporary directory is on a case-sensitive file system")
+    # On macOS and Windows an existing Run.json is also reachable as run.json.
+    monkeypatch.chdir(tmp_path)
+    sentinel = tmp_path / "Run.json"
+    sentinel.write_text("keep me\n")
+    with pytest.raises(SystemExit) as exc:
+        main(["--out", "Run", "--trajectories", "run.json"])
+    assert exc.value.code == 2
+    assert "--trajectories run.json" in capsys.readouterr().err
+    assert sentinel.read_text() == "keep me\n"
+
+
+def test_cli_keeps_files_that_differ_only_in_case_apart_on_a_case_sensitive_file_system(
+    tmp_path, monkeypatch, no_evaluation
+):
+    if _case_insensitive(tmp_path):
+        pytest.skip("the temporary directory is on a case-insensitive file system")
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "Run.json").write_text("report\n")
+    (tmp_path / "run.json").write_text("trajectories\n")
+    with pytest.raises(_EvaluationStarted):
+        main(["--out", "Run", "--trajectories", "run.json"])
+
+
+def test_cli_rejects_trajectories_that_are_a_hard_link_to_a_report_file(
+    tmp_path, capsys, no_evaluation
+):
+    report = tmp_path / "run.csv"
+    report.write_text("keep me\n")
+    link = tmp_path / "steps.jsonl"
+    try:
+        os.link(report, link)
+    except OSError as error:
+        pytest.skip(f"hard links are not available here: {error}")
+    with pytest.raises(SystemExit) as exc:
+        main(["--out", str(tmp_path / "run"), "--trajectories", str(link)])
+    assert exc.value.code == 2
+    assert "run.csv" in capsys.readouterr().err
+    assert report.read_text() == "keep me\n"

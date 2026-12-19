@@ -116,7 +116,12 @@ async def _run_one_episode(
                 raise ValueError(f"Unknown policy: {policy!r}. Use 'constant' or 'heuristic'.")
             last_amp = action_dict["dbs_amplitude"]
 
-            action = ParkinsonsMotorAction(**action_dict)
+            action = ParkinsonsMotorAction(
+                dbs_amplitude=action_dict["dbs_amplitude"],
+                dbs_pulse_width=action_dict["dbs_pulse_width"],
+                dbs_frequency=action_dict["dbs_frequency"],
+                motor_command=action_dict["motor_command"],
+            )
             try:
                 result = await env.step(action)
             except Exception as exc:

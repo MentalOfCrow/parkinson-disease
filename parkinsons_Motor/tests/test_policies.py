@@ -1,11 +1,13 @@
 """The policy interface: every registered policy plays a full, graded episode."""
 
 import itertools
+from types import SimpleNamespace
 
 import pytest
 
 from parkinsons_Motor.evaluation import eval_suite
 from parkinsons_Motor.policies import Policy, list_policies, make_policy, run_episode
+from parkinsons_Motor.policies.scripted import constant_policy
 from parkinsons_Motor.tasks.registry import TASK_REGISTRY
 
 
@@ -96,3 +98,128 @@ def test_pid_moves_at_most_0_15_ma_per_step_and_resets_cleanly():
     first = run_episode(policy, "medium", seed=1)
     second = run_episode(policy, "medium", seed=1)
     assert first.score == second.score
+
+
+class _RecordingPolicy:
+    """A stateful-controller stand-in that records every call it receives (#486)."""
+
+    name = "recording"
+    privileged = False
+
+    def __init__(self, calls):
+        self.calls = calls
+
+    def reset(self, task_id, seed):
+        self.calls.append(("reset", task_id, seed))
+
+    def act(self, obs):
+        self.calls.append(("act",))
+        return {"action": "hold"}
+
+
+class _Step:
+    def __init__(self, done, reward):
+        self.done = done
+        self.reward = reward
+        self.metadata = {"patient_profile_id": "p-1"}
+        self.grader_score = 1.0 if done else 0.0
+        self.episode_success = bool(done)
+
+
+class _Episode:
+    """A two-step stub environment: no calibration files, no model inference."""
+
+    def __init__(self, steps=2):
+        self.steps = steps
+        self.seen = 0
+
+    def reset(self, *, task_id, seed, patient_profile_id=None):
+        self.seen = 0
+        return _Step(False, 0.0)
+
+    def step(self, action):
+        self.seen += 1
+        return _Step(self.seen >= self.steps, 1.0)
+
+
+def test_run_episode_resets_the_policy_once_before_the_first_action():
+    calls = []
+    result = run_episode(
+        _RecordingPolicy(calls), "easy", seed=3, patient_profile_id="p-1", env=_Episode()
+    )
+
+    assert result.n_steps == 2
+    assert calls == [("reset", "easy", 3), ("act",), ("act",)]
+
+
+def test_a_second_run_resets_the_policy_again_before_its_first_action():
+    calls = []
+    policy = _RecordingPolicy(calls)
+
+    run_episode(policy, "easy", seed=0, env=_Episode())
+    calls.append(("---",))
+    run_episode(policy, "hard", seed=1, env=_Episode())
+
+    assert calls == [
+        ("reset", "easy", 0),
+        ("act",),
+        ("act",),
+        ("---",),
+        ("reset", "hard", 1),
+        ("act",),
+        ("act",),
+    ]
+
+
+# Issue #425: test constant-policy gain and clipping without running an episode.
+
+
+@pytest.mark.parametrize(
+    ("target", "gain", "expected"),
+    [
+        (0.0, 1.0, 0.0),  # Zero
+        (0.5, 1.0, 0.5),  # Interior value
+        (-1.0, 1.0, -1.0),  # Exact lower boundary
+        (1.0, 1.0, 1.0),  # Exact upper boundary
+        (0.75, 2.0, 1.0),  # Clip above +1
+        (-0.75, 2.0, -1.0),  # Clip below -1
+    ],
+)
+def test_constant_policy_gain_and_clipping(target, gain, expected):
+    policy = constant_policy(amp=2.0, pw=0.10, gain=gain)
+
+    obs = SimpleNamespace(target_output=target)
+    action = policy(obs)
+
+    assert action.motor_command == expected
+    assert action.dbs_amplitude == 2.0
+    assert action.dbs_pulse_width == 0.10
+
+
+def test_constant_policy_uses_default_gain():
+    policy = constant_policy(amp=1.5, pw=0.08)
+
+    obs = SimpleNamespace(target_output=0.4)
+    action = policy(obs)
+
+    assert action.motor_command == 0.4
+    assert action.dbs_amplitude == 1.5
+    assert action.dbs_pulse_width == 0.08
+
+
+def test_constant_policies_keep_independent_settings():
+    policy_one = constant_policy(amp=1.0, pw=0.08, gain=2.0)
+    policy_two = constant_policy(amp=3.0, pw=0.15, gain=0.5)
+
+    obs = SimpleNamespace(target_output=0.4)
+
+    action_one = policy_one(obs)
+    action_two = policy_two(obs)
+
+    assert action_one.motor_command == 0.8
+    assert action_one.dbs_amplitude == 1.0
+    assert action_one.dbs_pulse_width == 0.08
+
+    assert action_two.motor_command == 0.2
+    assert action_two.dbs_amplitude == 3.0
+    assert action_two.dbs_pulse_width == 0.15

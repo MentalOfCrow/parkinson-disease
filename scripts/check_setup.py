@@ -3,7 +3,7 @@
 Read-only and offline: it installs, downloads and repairs nothing, and prints no tokens or
 environment variables. Each package is imported, so a broken install fails as well as a
 missing one; importing parkinsons_Motor has no side effects (it reads no .env and needs no
-token). Each failed check prints the command that fixes it. Exits with 1 if a required check
+token). Each failed check suggests how to fix it. Exits with 1 if a required check
 fails.
 
 Usage (from the repository root):
@@ -37,6 +37,7 @@ CALIBRATION_DIR = (
 LFS_POINTER_PREFIX = b"version https://git-lfs.github.com/spec/"
 SYNC = "cd parkinsons_Motor; uv sync --extra dev"  # the install command in CONTRIBUTING.md
 LFS_FIX = "git lfs install; git lfs pull"
+READ_FIX = "Check the file path and read permissions."
 USAGE = "usage: check_setup.py [--json]"
 
 
@@ -51,16 +52,6 @@ def import_problem(module: str) -> str:
     except Exception as exc:
         return f"fails to import: {type(exc).__name__}: {exc}"
     return ""
-
-
-def lfs_pointers(directory: Path) -> list[Path]:
-    """The CSVs in ``directory`` that are Git LFS pointer files instead of data."""
-    pointers = []
-    for path in sorted(directory.glob("*.csv")):
-        with open(path, "rb") as handle:
-            if handle.read(len(LFS_POINTER_PREFIX)) == LFS_POINTER_PREFIX:
-                pointers.append(path)
-    return pointers
 
 
 def python_entry() -> dict:
@@ -102,16 +93,28 @@ def optional_entries() -> dict[str, dict]:
 
 
 def calibration_entry() -> dict:
-    """The calibration CSVs, and which of them are still Git LFS pointers."""
+    """Check each CSV prefix once, recording read failures alongside Git LFS pointers."""
     csvs = sorted(CALIBRATION_DIR.glob("*.csv"))
-    pointers = lfs_pointers(CALIBRATION_DIR)
+    pointers = []
+    unreadable = {}
+    for path in csvs:
+        try:
+            with open(path, "rb") as handle:
+                if handle.read(len(LFS_POINTER_PREFIX)) == LFS_POINTER_PREFIX:
+                    pointers.append(path.name)
+        except OSError as exc:
+            unreadable[path.name] = exc.strerror or str(exc) or type(exc).__name__
+
     entry = {
-        "ok": bool(csvs) and not pointers,
+        "ok": bool(csvs) and not pointers and not unreadable,
         "files": len(csvs),
-        "pointers": [path.name for path in pointers],
+        "pointers": pointers,
         "directory": str(CALIBRATION_DIR),
     }
-    if not entry["ok"]:
+    if unreadable:
+        entry["unreadable"] = unreadable
+        entry["fix"] = f"{LFS_FIX}\n{READ_FIX}" if pointers else READ_FIX
+    elif not csvs or pointers:
         entry["fix"] = LFS_FIX
     return entry
 
@@ -143,7 +146,7 @@ def report(status: str, message: str, fix: str = "") -> None:
 
 
 def render(result: dict) -> None:
-    """The human-readable report, unchanged from the version without --json."""
+    """Print the human-readable report from the same checks as --json."""
     python = result["python"]
     print(f"Checking {sys.executable}")
     print("Required:")
@@ -165,7 +168,7 @@ def render(result: dict) -> None:
         report("ok", f"calibration data ({calibration['files']} files)")
     elif not calibration["files"]:
         report("FAIL", f"no calibration data in {calibration['directory']}", calibration["fix"])
-    else:
+    elif calibration["pointers"]:
         names = ", ".join(calibration["pointers"][:3])
         more = (
             f" and {len(calibration['pointers']) - 3} more"
@@ -175,17 +178,17 @@ def render(result: dict) -> None:
         report(
             "FAIL",
             f"{len(calibration['pointers'])} calibration files are Git LFS pointers: {names}{more}",
-            calibration["fix"],
+            LFS_FIX,
         )
+    for name, problem in calibration.get("unreadable", {}).items():
+        report("FAIL", f"cannot read {name}: {problem}", READ_FIX)
     print("Optional:")
     for module, entry in result["optional"].items():
         if entry["ok"]:
             report("ok", f"{module} ({entry['extra']} extra)")
         else:
             report("--", f"{module} {entry['problem']} ({entry['extra']} extra)", entry["fix"])
-    print(
-        "Setup looks good." if result["ok"] else "Setup is incomplete: run the fix commands above."
-    )
+    print("Setup looks good." if result["ok"] else "Setup is incomplete: see the fixes above.")
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -1,5 +1,7 @@
 """Tests for the live viewer's in-memory session registry (demo/session_manager.py)."""
 
+from uuid import UUID
+
 from parkinsons_Motor.demo.agent_runner import DemoConfig
 from parkinsons_Motor.demo.session_manager import DemoSession, DemoSessionManager
 
@@ -12,10 +14,22 @@ def test_create_returns_a_session_that_get_finds_by_id() -> None:
     session = manager.create(CONFIG)
 
     assert isinstance(session, DemoSession)
+    assert UUID(session.session_id)
     assert session.config is CONFIG
     assert session.stopped is False
     assert session.events_sent == 0
     assert manager.get(session.session_id) is session
+
+
+def test_separate_managers_do_not_share_sessions() -> None:
+    first_manager = DemoSessionManager()
+    second_manager = DemoSessionManager()
+
+    assert first_manager.sessions == {}
+    session = first_manager.create(CONFIG)
+
+    assert second_manager.get(session.session_id) is None
+    assert second_manager.sessions == {}
 
 
 def test_each_session_gets_its_own_id() -> None:
@@ -38,7 +52,12 @@ def test_get_returns_none_for_an_unknown_id() -> None:
 def test_stop_marks_a_running_session_stopped() -> None:
     manager = DemoSessionManager()
     session = manager.create(CONFIG)
+    other = manager.create(CONFIG)
 
+    assert manager.stop(session.session_id) is True
+    assert session.stopped is True
+    assert other.stopped is False
+    # Calling stop again on an already-stopped session is idempotent.
     assert manager.stop(session.session_id) is True
     assert session.stopped is True
     # A stopped session stays registered until it is removed.
@@ -70,3 +89,15 @@ def test_remove_ignores_an_unknown_id() -> None:
     manager.remove("no-such-session")
 
     assert manager.get(session.session_id) is session
+
+
+def test_remove_twice_is_a_noop_and_keeps_other_sessions() -> None:
+    manager = DemoSessionManager()
+    kept = manager.create(CONFIG)
+    removed = manager.create(CONFIG)
+
+    manager.remove(removed.session_id)
+    manager.remove(removed.session_id)
+
+    assert manager.get(removed.session_id) is None
+    assert manager.get(kept.session_id) is kept

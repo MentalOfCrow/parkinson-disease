@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import statistics
+from collections.abc import Sequence
 from pathlib import Path
 
 from parkinsons_Motor.core.models import ParkinsonsMotorAction
@@ -13,6 +15,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 OUTPUT_DIR = REPO_ROOT / "outputs" / "search"
 JSON_PATH = OUTPUT_DIR / "tremor_policy_search.json"
 MD_PATH = OUTPUT_DIR / "tremor_policy_search.md"
+_DEFAULT_OUTPUT_DIR = OUTPUT_DIR
+_DEFAULT_JSON_PATH = JSON_PATH
+_DEFAULT_MD_PATH = MD_PATH
 PUBLIC_SEEDS = [0, 1, 2, 3]
 HELDOUT = {"seed": 102, "patient_profile_id": "fragile"}
 
@@ -55,8 +60,23 @@ def summarize(values):
     }
 
 
-def search():
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+def search(output_dir: Path = OUTPUT_DIR):
+    if output_dir == _DEFAULT_OUTPUT_DIR:
+        resolved_dir = Path(OUTPUT_DIR)
+        json_path = (
+            JSON_PATH
+            if JSON_PATH != _DEFAULT_JSON_PATH
+            else resolved_dir / "tremor_policy_search.json"
+        )
+        md_path = (
+            MD_PATH if MD_PATH != _DEFAULT_MD_PATH else resolved_dir / "tremor_policy_search.md"
+        )
+    else:
+        resolved_dir = Path(output_dir)
+        json_path = resolved_dir / "tremor_policy_search.json"
+        md_path = resolved_dir / "tremor_policy_search.md"
+
+    resolved_dir.mkdir(parents=True, exist_ok=True)
     candidates = []
     for amp in [0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6]:
         for pw in [0.06, 0.08, 0.10, 0.12]:
@@ -98,7 +118,7 @@ def search():
         "top_candidates": candidates[:12],
         "best_candidate": candidates[0],
     }
-    JSON_PATH.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
     lines = [
         "# Tremor Policy Search",
@@ -131,11 +151,25 @@ def search():
             f"{candidate['heldout_score']:.3f} | "
             f"{candidate['objective']:.3f} |"
         )
-    MD_PATH.write_text("\n".join(lines), encoding="utf-8")
-    print(f"Wrote {JSON_PATH}")
-    print(f"Wrote {MD_PATH}")
+    md_path.write_text("\n".join(lines), encoding="utf-8")
+    print(f"Wrote {json_path}")
+    print(f"Wrote {md_path}")
     print(json.dumps(candidates[0], indent=2))
 
 
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        description="Run the constant-policy tremor rescue search for the medium task."
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=OUTPUT_DIR,
+        help="Directory where tremor_policy_search.json and tremor_policy_search.md are written.",
+    )
+    args = parser.parse_args(argv)
+    search(output_dir=args.output_dir)
+
+
 if __name__ == "__main__":
-    search()
+    main()

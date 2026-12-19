@@ -10,7 +10,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openenv-parkinsons_Motor"
-version = "0.2.1"
+version = "0.2.2"
 description = "MotorAssistEnv: an OpenEnv reinforcement-learning environment for adaptive closed-loop Deep Brain Stimulation in Parkinson's disease (research simulator, not a medical device)"
 readme = "README.md"
 license = { text = "MIT" }
@@ -97,10 +97,9 @@ filterwarnings = [
 ]
 
 [tool.pyright]
-# Static type checking for the core packages (`make typecheck`, CI job `typecheck`).
-# training/ is left out on purpose: it depends on GPU-only libraries that are not installed here.
-include = ["core", "server", "tasks", "graders", "policies", "evaluation", "gym_env.py"]
-exclude = ["training", "tests", "static", "**/__pycache__", ".venv"]
+# Static type checking for the core and training packages (`make typecheck`, CI job `typecheck`).
+include = ["core", "server", "tasks", "graders", "policies", "evaluation", "training", "gym_env.py"]
+exclude = ["tests", "static", "**/__pycache__", ".venv"]
 typeCheckingMode = "basic"
 pythonVersion = "3.11"
 venvPath = "."

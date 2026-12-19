@@ -53,6 +53,12 @@ uv run pytest tests/test_leaderboard.py tests/test_exploit_policies.py
 Commit the regenerated files with the policy. Run the commands from a clean checkout, because
 the results record the commit they came from.
 
+**Leaderboard submission checklist:**
+- [ ] Tune hyperparameters only on held-out seeds (e.g., `100-109`), never on leaderboard seeds `0-9`.
+- [ ] Confirm the policy is non-privileged (`privileged=False`, and no reads of `obs.metadata` or `obs.event_schedule_summary`).
+- [ ] Run `uv run python -m parkinsons_Motor.evaluation.leaderboard --rerun` from a clean checkout.
+- [ ] Run `uv run pytest tests/test_policies.py tests/test_leaderboard.py tests/test_exploit_policies.py` from `parkinsons_Motor/`.
+
 For a policy trained with an RL library, see [RL.md](./RL.md).
 
 ## Add a patient profile
@@ -93,6 +99,36 @@ targets, success threshold, eligible patient profiles and an event profile.
 
 The Gymnasium interface registers every task in `TASK_REGISTRY` automatically, as
 `MotorAssist/<task_id>-v0`.
+
+## Inspect a saved trajectory
+
+To inspect what a controller did step by step, you can plot a saved JSONL trajectory (for
+example from `motorassist-eval --trajectories ...`) with
+[`scripts/plot_trajectory.py`](../scripts/plot_trajectory.py). It loads one episode using
+`DBSTrajectoryDataset.load_jsonl` and renders a two-panel figure against `step_index`
+(20 ms/step):
+
+- **Top panel:** `beta_arv` (13–30 Hz, normalized `[0, 1]`) and `tremor_arv` (3–8 Hz, normalized `[0, 1]`).
+- **Bottom panel:** applied DBS amplitude (`dbs_amplitude_ma`, mA).
+
+Install the `analysis` optional dependency extra from `parkinsons_Motor/`:
+
+```bash
+uv sync --extra analysis
+```
+
+Run the example offline from `parkinsons_Motor/`:
+
+```bash
+uv run python ../scripts/plot_trajectory.py
+```
+
+Without `--trajectory` or `--output`, the script generates a small synthetic/demo JSONL episode
+in a temporary directory, loads it back, and writes the PNG only to that temporary directory so
+the repository stays clean. Pass `--trajectory <path.jsonl> --output <plot.png>` (and optionally
+`--index <n>`) to plot a specific saved episode. See
+[STATE_ACTION_SPACE.md](./STATE_ACTION_SPACE.md) for signal definitions and
+[TUTORIAL.md](./TUTORIAL.md) if you have not yet run your first controller.
 
 ## Changing existing dynamics, rewards or graders
 

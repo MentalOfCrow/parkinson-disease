@@ -66,10 +66,10 @@ def load_model(adapter: str, adapter_revision: str | None, base: str, base_revis
     fp16 rather than the checkpoint's bf16 because the adapter was trained on a
     T4, which has no bf16, and so that T4-class GPUs can run this at all.
     """
-    import bitsandbytes as bnb
-    import torch
-    from peft import PeftModel
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    import bitsandbytes as bnb  # pyright: ignore[reportMissingImports]
+    import torch  # pyright: ignore[reportMissingImports]
+    from peft import PeftModel  # pyright: ignore[reportMissingImports]
+    from transformers import AutoModelForCausalLM, AutoTokenizer  # pyright: ignore[reportMissingImports]
 
     tokenizer = AutoTokenizer.from_pretrained(adapter, revision=adapter_revision)
     if tokenizer.pad_token is None and tokenizer.eos_token is not None:
@@ -155,7 +155,7 @@ class Batcher:
     def _generate(self, prompts: list[str], variant: str) -> list[tuple[str, Any, Any]]:
         if self.dry_run:
             return [('{"dbs_amplitude": 1.0}', None, None) for _ in prompts]
-        import torch
+        import torch  # pyright: ignore[reportMissingImports]
 
         tok = self.tok
         tok.padding_side = "left"
@@ -326,10 +326,10 @@ def environment_info(dry_run: bool) -> dict[str, Any]:
     info: dict[str, Any] = {"python": platform.python_version()}
     if dry_run:
         return info
-    import bitsandbytes
-    import peft
-    import torch
-    import transformers
+    import bitsandbytes  # pyright: ignore[reportMissingImports]
+    import peft  # pyright: ignore[reportMissingImports]
+    import torch  # pyright: ignore[reportMissingImports]
+    import transformers  # pyright: ignore[reportMissingImports]
 
     info.update(
         torch=torch.__version__,
@@ -349,7 +349,7 @@ def write_summary(out_dir: Path, rows: Sequence[dict[str, Any]], meta: dict[str,
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("--out", type=Path, required=True, help="output directory")
     ap.add_argument("--adapter", default=ADAPTER)
     ap.add_argument("--adapter-revision", default=ADAPTER_REVISION)

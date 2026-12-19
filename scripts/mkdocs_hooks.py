@@ -10,6 +10,7 @@ from textwrap import shorten
 
 REPO = "https://github.com/VirusHacks/parkinson-disease/blob/main/"
 _OUTSIDE = re.compile(r"\]\(\.\./([^)\s]+)\)")
+_FENCE = re.compile(r" {0,3}(?P<marker>`{3,}|~{3,})(?P<info>.*)")
 _VOID = frozenset(
     [
         "area",
@@ -78,9 +79,23 @@ def extract_description(html):
 
 
 def on_page_markdown(markdown, page, config, files):
+    """Rewrite repository links outside backtick and tilde code fences."""
     if page.file.src_uri.count("/"):  # pages are top-level in docs/
         return markdown
-    return _OUTSIDE.sub(lambda m: f"]({REPO}{m.group(1)})", markdown)
+
+    lines = markdown.splitlines(keepends=True)
+    fence = None
+    for i, line in enumerate(lines):
+        match = _FENCE.match(line)
+        if fence is not None:
+            # A closing fence must use the same marker and be at least as long.
+            if match and match["marker"].startswith(fence) and not match["info"].strip():
+                fence = None
+        elif match and (match["marker"].startswith("~") or "`" not in match["info"]):
+            fence = match["marker"]
+        else:
+            lines[i] = _OUTSIDE.sub(lambda m: f"]({REPO}{m.group(1)})", line)
+    return "".join(lines)
 
 
 def on_page_content(html, page, config, files):

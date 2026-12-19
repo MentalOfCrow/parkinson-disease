@@ -29,10 +29,14 @@ def test_every_task_is_registered_and_passes_the_gymnasium_checker(task_id):
 def test_random_episode_stays_finite_and_has_the_task_length(task_id):
     env = gym_env.MotorAssistGymEnv(task_id)
     env.action_space.seed(0)
-    obs, _ = env.reset(seed=0)
+    obs, info = env.reset(seed=0)
+    profile_id = info["patient_profile_id"]
+    assert isinstance(profile_id, str)
+    assert profile_id in get_task(task_id).patient_profile_ids
     steps, terminated = 0, False
     while not terminated:
         obs, reward, terminated, truncated, info = env.step(env.action_space.sample())
+        assert info["patient_profile_id"] == profile_id
         assert env.observation_space.contains(obs) and np.isfinite(obs).all()
         assert np.isfinite(reward) and not truncated
         steps += 1
@@ -336,19 +340,15 @@ def test_reset_with_options_overrides_task_and_profile():
     """Per-reset override of task and patient profile is reflected in info and observation."""
     env = gym_env.MotorAssistGymEnv(task_id="easy", patient_profile_id="balanced")
     try:
-        # Reset with different task and profile via options
         obs, info = env.reset(seed=42, options={"task_id": "hard", "patient_profile_id": "fragile"})
-        # Public info identifies the selected task (but not profile field)
         assert info["task_id"] == "hard"
-        # The underlying observation carries the profile-dependent values;
-        # verify the selected profile through observation fields.
-        # After reset with "fragile" profile, beta/tremor should reflect the fragile scales.
+        assert info["patient_profile_id"] == "fragile"
         assert info["step"] == 0
         assert env._episode_task == "hard"
-        assert env._env._profile.profile_id == "fragile"
         assert env._n_steps == get_task("hard").n_steps
-        # Verify step/progress is 0 at start
         assert obs[-1] == 0.0
+        _, _, _, _, info = env.step(env.action_space.low)
+        assert info["patient_profile_id"] == "fragile"
     finally:
         env.close()
 
@@ -357,13 +357,14 @@ def test_reset_without_options_returns_to_constructor_defaults():
     """Resetting without options returns to the constructor's task and profile, progress zero."""
     env = gym_env.MotorAssistGymEnv(task_id="easy", patient_profile_id="balanced")
     try:
-        # First, override with options
-        env.reset(seed=0, options={"task_id": "hard", "patient_profile_id": "fragile"})
-        # Now reset without options - should return to constructor defaults
+        _, info = env.reset(seed=0)
+        assert info["patient_profile_id"] == "balanced"
+        _, info = env.reset(seed=0, options={"task_id": "hard", "patient_profile_id": "fragile"})
+        assert info["patient_profile_id"] == "fragile"
         obs, info = env.reset(seed=0)
         assert info["task_id"] == "easy"
+        assert info["patient_profile_id"] == "balanced"
         assert env._episode_task == "easy"
-        assert env._env._profile.profile_id == "balanced"
         assert env._n_steps == get_task("easy").n_steps
         # Progress should be zero after reset
         assert obs[-1] == 0.0

@@ -10,50 +10,13 @@ without `pandas` or recomputing confidence intervals.
 
 ## Script
 
-Save as `summarize_eval_csv.py`:
+Run [scripts/summarize_eval_csv.py](../scripts/summarize_eval_csv.py) from the repository root.
+Each row counts as one run. The script sorts the groups by policy and task, then prints the
+mean score and the fraction of successful runs for each group.
 
-```python
-import csv
-import sys
-from collections import defaultdict
-from pathlib import Path
-
-
-def parse_csv_bool(raw: str) -> bool:
-    """Parse CSV boolean strings explicitly (bool('False') is True in Python)."""
-    val = raw.strip().lower()
-    if val == "true":
-        return True
-    if val == "false":
-        return False
-    raise ValueError(f"unexpected boolean value: {raw!r}")
-
-
-def summarize_csv(path: Path) -> None:
-    groups: dict[tuple[str, str], list[tuple[float, bool]]] = defaultdict(list)
-    with path.open(newline="", encoding="utf-8") as fh:
-        for row in csv.DictReader(fh):
-            key = (row["policy"], row["task_id"])
-            groups[key].append((float(row["score"]), parse_csv_bool(row["success"])))
-
-    if not groups:
-        print("No episode rows found.")
-        return
-
-    for (policy, task_id), entries in sorted(groups.items()):
-        runs = len(entries)
-        mean_score = sum(score for score, _ in entries) / runs
-        successes = sum(1 for _, ok in entries if ok)
-        success_frac = successes / runs
-        print(
-            f"{policy:12s} | {task_id:8s} | runs={runs} | "
-            f"mean_score={mean_score:.3f} | success={successes}/{runs} ({success_frac:.0%})"
-        )
-
-
-if __name__ == "__main__":
-    summarize_csv(Path(sys.argv[1]))
-```
+The `success` column contains text. In Python, `bool("False")` is `True` because the string is
+nonempty. The script instead matches `True` and `False` explicitly, ignoring case and surrounding
+whitespace. Other values stop the script with an error identifying the CSV line.
 
 ## Example 1: synthetic CSV
 
@@ -71,7 +34,7 @@ heuristic,False,medium,1,p1,0.460,False,72,31.2
 Run:
 
 ```bash
-python summarize_eval_csv.py synthetic_eval.csv
+python scripts/summarize_eval_csv.py synthetic_eval.csv
 ```
 
 Expected output:
@@ -93,7 +56,7 @@ policy,privileged,task_id,seed,patient_profile_id,score,success,n_steps,total_re
 Run:
 
 ```bash
-python summarize_eval_csv.py empty_eval.csv
+python scripts/summarize_eval_csv.py empty_eval.csv
 ```
 
 Expected output:
@@ -101,3 +64,20 @@ Expected output:
 ```text
 No episode rows found.
 ```
+
+## Compare two saved runs
+
+From the repository root, pass the earlier report first and the later report second:
+
+```bash
+python scripts/compare_eval_csv.py before.csv after.csv > changes.csv
+```
+
+The script matches `(policy, task_id, patient_profile_id, seed)` regardless of row order.
+For a `matched` row, `score_after_minus_before` is the second score minus the first.
+For example, a synthetic change from `0.58` to `0.61` gives `0.03`. A key found in just
+one file is labelled `before_only` or `after_only` with a blank difference, not zero.
+A duplicate key in either file stops the comparison and identifies the file, line and key.
+
+This is a descriptive comparison only. It does not test statistical significance or prove
+that a policy improved.

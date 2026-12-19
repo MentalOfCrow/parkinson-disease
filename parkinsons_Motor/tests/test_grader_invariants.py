@@ -1,11 +1,17 @@
 """Invariants of the episode grader (graders/base_grader.py), checked on real episodes."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 import yaml
 
 from parkinsons_Motor.core.models import ParkinsonsMotorAction
+from parkinsons_Motor.graders.dbs_graders import (
+    GRADER_REGISTRY,
+    compute_score,
+    compute_score_details,
+)
 from parkinsons_Motor.graders.scenario_graders import (
     EXERCISE_BOUT_WEIGHTS,
     MEDICATION_INTERACTION_WEIGHTS,
@@ -106,3 +112,45 @@ def test_scenario_grader_weight_maps_are_positive_and_sum_to_one(weights) -> Non
     assert all(weight > 0 for weight in weights.values())
     assert sum(weights.values()) == pytest.approx(1.0)
     assert set(weights) <= set(COMPONENTS)
+
+
+@pytest.mark.parametrize("scorer", [compute_score_details, compute_score])
+def test_unknown_task_id_raises_value_error(scorer) -> None:
+    unknown_task_id = "unknown_task_id"
+    assert unknown_task_id not in GRADER_REGISTRY
+    task = replace(TASK_REGISTRY["easy"], task_id=unknown_task_id)
+    with pytest.raises(ValueError, match=unknown_task_id):
+        scorer(task, [])
+
+
+def test_compute_score_matches_compute_score_details_overall_score() -> None:
+    task_id = "easy"
+    assert task_id in GRADER_REGISTRY
+    task = TASK_REGISTRY[task_id]
+    trajectory = [
+        {
+            "force_preserved": 0.85,
+            "beta_arv": 0.20,
+            "tremor_arv": 0.15,
+            "task_error": 0.10,
+            "side_effect_load": 0.10,
+            "dbs_amplitude": 0.8,
+            "dbs_pulse_width": 0.10,
+        },
+        {
+            "force_preserved": 0.88,
+            "beta_arv": 0.18,
+            "tremor_arv": 0.12,
+            "task_error": 0.08,
+            "side_effect_load": 0.10,
+            "dbs_amplitude": 0.8,
+            "dbs_pulse_width": 0.10,
+        },
+    ]
+
+    details = compute_score_details(task, trajectory)
+    score = compute_score(task, trajectory)
+
+    assert isinstance(score, float)
+    assert 0.0 <= score <= 1.0
+    assert score == details["overall_score"]

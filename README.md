@@ -416,7 +416,7 @@ from [`CITATION.cff`](./CITATION.cff); all references are in [`docs/references.b
   author  = {Jain, Daksh and {The MotorAssistEnv contributors}},
   title   = {{MotorAssistEnv}: an {OpenEnv} reinforcement-learning environment for adaptive
              closed-loop Deep Brain Stimulation},
-  version = {0.2.1},
+  version = {0.2.2},
   year    = {2026},
   url     = {https://github.com/VirusHacks/parkinson-disease},
   license = {MIT}

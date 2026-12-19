@@ -1,5 +1,7 @@
 """Tests for the clinical-literature comparison in training/clinical_benchmark.py."""
 
+import math
+
 import pytest
 
 from parkinsons_Motor.policies import make_policy, run_episode
@@ -103,3 +105,45 @@ def test_reductions_are_clamped_at_zero_when_the_dataset_stimulates_more(traject
     by_name = {result.name: result for result in results}
     assert by_name["stimulation_time_reduction_vs_baseline"].value == 0.0
     assert by_name["energy_reduction_vs_baseline"].value == 0.0
+
+
+def test_clinical_targets_have_valid_and_unique_fields() -> None:
+    assert cb.CLINICAL_TARGETS
+    names: list[str] = []
+    for target in cb.CLINICAL_TARGETS:
+        assert isinstance(target, cb.LiteratureTarget)
+        assert isinstance(target.name, str) and target.name.strip()
+        assert math.isfinite(target.value) and target.value > 0
+        assert isinstance(target.unit, str) and target.unit.strip()
+        assert isinstance(target.citation, str) and target.citation.strip()
+        names.append(target.name)
+    assert len(names) == len(set(names))
+
+
+def test_energy_proxy_handles_empty_dataset_and_empty_trajectory() -> None:
+    empty_dataset = DBSTrajectoryDataset()
+    empty_energy = cb._energy_proxy(empty_dataset)
+    assert math.isfinite(empty_energy)
+    assert empty_energy == 0.0
+
+    zero_step_dataset = DBSTrajectoryDataset([DBSTrajectory(episode_id="empty", task_id="easy")])
+    zero_step_energy = cb._energy_proxy(zero_step_dataset)
+    assert math.isfinite(zero_step_energy)
+    assert zero_step_energy == 0.0
+
+
+def test_energy_proxy_handles_zero_stimulation_trajectory(trajectories) -> None:
+    no_dbs_energy = cb._energy_proxy(_dataset(trajectories, "no_dbs"))
+    assert math.isfinite(no_dbs_energy)
+    assert no_dbs_energy == 0.0
+
+    zero_traj = DBSTrajectory(episode_id="zero-stim", task_id="easy")
+    zero_traj.add_step(
+        action={"dbs_amplitude": 0.0, "dbs_pulse_width": 0.0, "dbs_frequency": 0.0},
+        observation={},
+        reward=0.0,
+        done=True,
+    )
+    zero_energy = cb._energy_proxy(DBSTrajectoryDataset([zero_traj]))
+    assert math.isfinite(zero_energy)
+    assert zero_energy == 0.0
