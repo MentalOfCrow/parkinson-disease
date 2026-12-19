@@ -8,6 +8,11 @@ example, `--out results` writes `results.csv`, while `--out results.json` also w
 groups those rows by `(policy, task_id)` using only Python's standard library (`csv.DictReader`),
 without `pandas` or recomputing confidence intervals.
 
+The summary accepts UTF-8 with or without a byte order mark. Each required column
+(`policy`, `task_id`, `score` and `success`) must appear exactly once in the header.
+Extra columns are ignored. A missing or repeated required column is reported on line 1,
+even when there are no data rows.
+
 ## Script
 
 Run [scripts/summarize_eval_csv.py](../scripts/summarize_eval_csv.py) from the repository root.

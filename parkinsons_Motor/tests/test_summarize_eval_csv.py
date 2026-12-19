@@ -125,7 +125,7 @@ def test_summarize_csv_missing_required_column(
     csv_file = tmp_path / "missing_col.csv"
     csv_file.write_text(f"{header}\n{row}\n", encoding="utf-8")
 
-    with pytest.raises(ValueError, match=f"line 2: missing {missing_field}"):
+    with pytest.raises(ValueError, match=f"line 1: missing {missing_field}"):
         summarize_eval_csv.summarize_csv(csv_file)
 
 
@@ -232,3 +232,35 @@ def test_main_reports_csv_and_validation_errors(
     err = capsys.readouterr().err
     assert "error:" in err
     assert expected_err in err
+
+
+@pytest.mark.parametrize(
+    ("data", "error"),
+    [
+        ("wrong\n", "missing policy"),
+        ("policy,task_id,score,success,score\np,t,0.2,true,0.9\n", "duplicate score"),
+        ("policy,task_id,score,success,success\n", "duplicate success"),
+    ],
+)
+def test_invalid_header_rejected_before_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], data: str, error: str
+) -> None:
+    path = tmp_path / "bad.csv"
+    path.write_text(data, encoding="utf-8")
+    with pytest.raises(ValueError, match=f"line 1: {error}"):
+        summarize_eval_csv.summarize_csv(path)
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+def test_extra_column_with_optional_bom(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], encoding: str
+) -> None:
+    path = tmp_path / "extra.csv"
+    path.write_text(
+        "policy,task_id,score,success,note\ngrpo,task_a,0.75,true,ok\n", encoding=encoding
+    )
+    summarize_eval_csv.summarize_csv(path)
+    assert capsys.readouterr().out.strip() == (
+        "grpo         | task_a   | runs=1 | mean_score=0.750 | success=1/1 (100%)"
+    )

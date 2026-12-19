@@ -19,14 +19,19 @@ def parse_csv_bool(raw: str) -> bool:
 
 def summarize_csv(path: Path) -> None:
     groups: dict[tuple[str, str], list[tuple[float, bool]]] = defaultdict(list)
-    with path.open(newline="", encoding="utf-8") as fh:
+    with path.open(newline="", encoding="utf-8-sig") as fh:
         reader = csv.DictReader(fh)
+        header = reader.fieldnames
+        if header is not None:
+            for field in ("policy", "task_id", "score", "success"):
+                count = header.count(field)
+                if count == 0:
+                    raise ValueError(f"line 1: missing {field}")
+                if count > 1:
+                    raise ValueError(f"line 1: duplicate {field}")
         for row in reader:
             if None in row or None in row.values():
                 raise ValueError(f"line {reader.line_num}: row length does not match header")
-            for field in ("policy", "task_id", "score", "success"):
-                if row.get(field) is None:
-                    raise ValueError(f"line {reader.line_num}: missing {field}")
             try:
                 score = float(row["score"])
                 if not math.isfinite(score):

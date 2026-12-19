@@ -10,6 +10,11 @@ graders or reported results is called out explicitly.
 
 ### Fixed
 
+- `scripts/fetch_stats.py` now reports HTTP failures from the PyPI metadata and overall-download
+  endpoints in the section status (`partial (HTTP 503: ...)`) instead of saying `ok`, while keeping
+  the recent-download counts and zero values that did arrive. The recent-404 indexing status is
+  unchanged (#557).
+
 - The MkDocs link hook now leaves relative links inside fenced code examples unchanged (#391).
 
 - `scripts/fetch_stats.py` no longer stops the whole report when a provider answers 200 with

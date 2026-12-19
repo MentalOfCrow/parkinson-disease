@@ -120,12 +120,15 @@ def fetch_pypi() -> dict[str, Any]:
         "status": "ok",
     }
     problems: list[str] = []
+    http_failures: dict[int, list[str]] = {}
 
     if meta_status == 200:
         info = meta.get("info") if isinstance(meta, dict) else None
         out["version"] = _label(info.get("version") if isinstance(info, dict) else None)
         if out["version"] is None:
             problems.append("version")
+    else:
+        http_failures.setdefault(meta_status, []).append("version")
 
     if recent_status == 200:
         data = recent.get("data") if isinstance(recent, dict) else None
@@ -142,13 +145,27 @@ def fetch_pypi() -> dict[str, Any]:
         out["total_no_mirrors"] = _without_mirrors_total(overall)
         if out["total_no_mirrors"] is None:
             problems.append("total_no_mirrors")
+    else:
+        http_failures.setdefault(overall_status, []).append("total_no_mirrors")
 
     if out["status"] == "ok":
         measurements = [
             out[key]
             for key in ("version", "last_day", "last_week", "last_month", "total_no_mirrors")
         ]
-        out["status"] = _malformed_status(problems, measurements)
+        if http_failures:
+            reasons = []
+            if problems:
+                reasons.append(f"malformed: {', '.join(problems)}")
+            reasons.extend(
+                f"HTTP {status}: {', '.join(fields)}" for status, fields in http_failures.items()
+            )
+            prefix = (
+                "partial" if any(value is not None for value in measurements) else "unavailable"
+            )
+            out["status"] = f"{prefix} ({'; '.join(reasons)})"
+        else:
+            out["status"] = _malformed_status(problems, measurements)
     return out
 
 

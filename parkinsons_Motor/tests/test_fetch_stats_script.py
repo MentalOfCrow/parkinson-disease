@@ -227,6 +227,123 @@ def test_http_errors_keep_their_status(monkeypatch, recent_status, expected) -> 
     assert fetch_stats.fetch_pypi()["status"] == expected
 
 
+# --- Partial HTTP failures on the PyPI metadata and overall endpoints (#557) ---
+
+
+@pytest.mark.parametrize(
+    ("answers", "version", "total", "expected"),
+    [
+        ({}, "0.2.1", 320, "ok"),
+        (
+            {"pypi.org/pypi/": (503, None)},
+            None,
+            320,
+            "partial (HTTP 503: version)",
+        ),
+        (
+            {"/overall": (503, None)},
+            "0.2.1",
+            None,
+            "partial (HTTP 503: total_no_mirrors)",
+        ),
+        (
+            {"pypi.org/pypi/": (503, None), "/overall": (503, None)},
+            None,
+            None,
+            "partial (HTTP 503: version, total_no_mirrors)",
+        ),
+        (
+            {"pypi.org/pypi/": (404, None), "/overall": (500, None)},
+            None,
+            None,
+            "partial (HTTP 404: version; HTTP 500: total_no_mirrors)",
+        ),
+    ],
+    ids=[
+        "all-success",
+        "metadata-failure",
+        "overall-failure",
+        "both-failures",
+        "different-statuses",
+    ],
+)
+def test_pypi_endpoint_http_failures_are_reported(
+    monkeypatch, answers, version, total, expected
+) -> None:
+    _serve(monkeypatch, {**PYPI_OK, **answers})
+    result = fetch_stats.fetch_pypi()
+    assert (result["version"], result["total_no_mirrors"]) == (version, total)
+    assert (result["last_day"], result["last_week"], result["last_month"]) == (12, 84, 320)
+    assert result["status"] == expected
+
+
+def test_partial_pypi_failure_keeps_zero_counts(monkeypatch) -> None:
+    recent = {"data": {"last_day": 0, "last_week": 84, "last_month": 0}}
+    _serve(
+        monkeypatch,
+        {
+            **PYPI_OK,
+            "/recent": (200, recent),
+            "pypi.org/pypi/": (503, None),
+            "/overall": (503, None),
+        },
+    )
+    result = fetch_stats.fetch_pypi()
+    assert (result["last_day"], result["last_week"], result["last_month"]) == (0, 84, 0)
+    assert result["status"] == "partial (HTTP 503: version, total_no_mirrors)"
+
+
+def test_failed_metadata_and_malformed_counts_are_both_reported(monkeypatch) -> None:
+    recent = {"data": {"last_day": 12, "last_week": "84", "last_month": 320}}
+    _serve(
+        monkeypatch,
+        {**PYPI_OK, "/recent": (200, recent), "pypi.org/pypi/": (503, None)},
+    )
+    result = fetch_stats.fetch_pypi()
+    assert result["last_week"] is None
+    assert result["status"] == "partial (malformed: last_week; HTTP 503: version)"
+
+
+def test_recent_404_indexing_status_is_kept_when_metadata_fails(monkeypatch) -> None:
+    _serve(
+        monkeypatch,
+        {
+            **PYPI_OK,
+            "/recent": (404, None),
+            "pypi.org/pypi/": (503, None),
+            "/overall": (503, None),
+        },
+    )
+    assert fetch_stats.fetch_pypi()["status"] == "indexing (updates ~24h after first publish)"
+
+
+def test_partial_pypi_status_renders_in_all_formats(monkeypatch, capsys) -> None:
+    _serve(
+        monkeypatch,
+        {
+            **PYPI_OK,
+            "pypi.org/pypi/": (503, None),
+            "/api/spaces/": (200, {"likes": 5, "runtime": {"stage": "RUNNING"}}),
+            "/api/models/": (200, {"downloads": 42, "likes": 3}),
+            "api.github.com": (
+                200,
+                {"stargazers_count": 10, "forks_count": 13, "open_issues_count": 81},
+            ),
+        },
+    )
+    monkeypatch.setattr(fetch_stats.shutil, "which", lambda name: None)
+
+    assert fetch_stats.main(["--json"]) == 0
+    stats = json.loads(capsys.readouterr().out)
+    assert stats["pypi"]["status"] == "partial (HTTP 503: version)"
+
+    assert fetch_stats.main(["--markdown"]) == 0
+    assert "partial (HTTP 503: version)" in capsys.readouterr().out
+
+    assert fetch_stats.main([]) == 0
+    assert "partial (HTTP 503: version)" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize(
     ("body", "likes", "stage", "status"),
     [
