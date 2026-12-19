@@ -270,6 +270,8 @@ def test_snapshot_supports_nested_json_values_beyond_the_recursion_limit():
     for _ in range(1_200):
         saved = saved[0]
     assert saved == {"value": 1}
+
+
 def test_jsonl_round_trip_empty_trajectory_preserves_all_fields(tmp_path):
     traj = DBSTrajectory(
         episode_id="empty-ep-1",
