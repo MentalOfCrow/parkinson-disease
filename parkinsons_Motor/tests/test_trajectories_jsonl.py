@@ -249,3 +249,18 @@ def test_snapshots_keep_scalar_values_and_tuple_shapes():
     stored = traj.steps[0].observation
     assert stored == {"name": "easy", "flag": True, "missing": None, "pair": (1, [2])}
     assert traj.steps[0].action == {"dbs_amplitude": 1}
+
+
+def test_snapshot_supports_nested_json_values_beyond_the_recursion_limit():
+    nested = {"value": 1}
+    for _ in range(1_200):
+        nested = [nested]
+
+    traj = DBSTrajectory(episode_id="deep", task_id="easy")
+    traj.add_step({}, {"nested": nested}, reward=0, done=False)
+
+    nested[0] = "changed"
+    saved = traj.steps[0].observation["nested"]
+    for _ in range(1_200):
+        saved = saved[0]
+    assert saved == {"value": 1}

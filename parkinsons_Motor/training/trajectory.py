@@ -38,13 +38,41 @@ def _snapshot(value: Any) -> Any:
     """
     if value is None or isinstance(value, str | int | float | bool):
         return value
-    if isinstance(value, dict):
-        return {key: _snapshot(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_snapshot(item) for item in value]
-    if isinstance(value, tuple):
-        return tuple(_snapshot(item) for item in value)
-    return copy.deepcopy(value)
+    if not isinstance(value, dict | list | tuple):
+        return copy.deepcopy(value)
+
+    # Build nested JSON containers iteratively: valid saved data can be deeper
+    # than Python's recursion limit. JSON-compatible input is acyclic.
+    memo: dict[int, Any] = {}
+    stack = [(value, False)]
+    while stack:
+        current, ready = stack.pop()
+        identity = id(current)
+        if identity in memo:
+            continue
+        if not ready:
+            stack.append((current, True))
+            children = current.values() if isinstance(current, dict) else current
+            for child in children:
+                if isinstance(child, dict | list | tuple) and id(child) not in memo:
+                    stack.append((child, False))
+            continue
+        if isinstance(current, dict):
+            memo[identity] = {
+                key: memo[id(item)] if isinstance(item, dict | list | tuple) else item
+                for key, item in current.items()
+            }
+        elif isinstance(current, list):
+            memo[identity] = [
+                memo[id(item)] if isinstance(item, dict | list | tuple) else item
+                for item in current
+            ]
+        else:
+            memo[identity] = tuple(
+                memo[id(item)] if isinstance(item, dict | list | tuple) else item
+                for item in current
+            )
+    return memo[id(value)]
 
 
 def _snapshot_mapping(mapping: Mapping[str, Any]) -> dict[str, Any]:
